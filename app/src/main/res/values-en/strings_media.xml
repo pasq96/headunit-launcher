@@ -14,7 +14,7 @@
     <string name="music_tab_fav">Favourites</string>
     <string name="music_tab_recent">Recent</string>
     <string name="music_tab_folders">Folders</string>
-    <string name="music_src_all">All sources</string>
+    <string name="music_src_all">All</string>
     <string name="music_autoplay">Autoplay</string>
     <string name="music_fav_empty">No favourites yet: tap the heart in the player.</string>
     <string name="music_recent_empty">Nothing played recently.</string>

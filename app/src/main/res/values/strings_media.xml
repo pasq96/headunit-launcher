@@ -14,7 +14,7 @@
     <string name="music_tab_fav">Preferiti</string>
     <string name="music_tab_recent">Recenti</string>
     <string name="music_tab_folders">Cartelle</string>
-    <string name="music_src_all">Tutte le sorgenti</string>
+    <string name="music_src_all">Tutte</string>
     <string name="music_autoplay">Avvio automatico</string>
     <string name="music_fav_empty">Nessun preferito: tocca il cuore nel lettore.</string>
     <string name="music_recent_empty">Nessun brano riprodotto di recente.</string>

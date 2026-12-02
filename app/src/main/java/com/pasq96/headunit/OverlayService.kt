@@ -129,7 +129,7 @@ class OverlayService : Service() {
         }
         val v = handleView
         if (v == null) {
-            val nv = composeView { DockHandle(p.dock != DockPos.BOTTOM, Color(p.accentArgb), if (p.dock == DockPos.RIGHT) -1 else 1) { peekUntil = System.currentTimeMillis() + PEEK_MS; dockHidden = false; updateDock(hub.prefs.value) } }
+            val nv = composeView { DockHandle(p.dock != DockPos.BOTTOM, if (p.dock == DockPos.RIGHT) -1 else 1) { peekUntil = System.currentTimeMillis() + PEEK_MS; dockHidden = false; updateDock(hub.prefs.value) } }
             if (runCatching { wm.addView(nv, lp) }.isSuccess) handleView = nv
         } else runCatching { wm.updateViewLayout(v, lp) }
     }

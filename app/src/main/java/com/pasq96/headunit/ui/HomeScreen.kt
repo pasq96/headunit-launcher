@@ -313,12 +313,13 @@ internal fun DockLayer(hub: LauncherHub) = HeadUnitTheme(hub) {
 /** Tab left on the dock edge while the dock is hidden: a tap brings it back for a few seconds. */
 private const val SWIPE_PX = 36f
 
+/** Invisible edge zone: a swipe towards the screen brings the dock back (no tab is drawn over full-screen apps). */
 @Composable
-internal fun DockHandle(vertical: Boolean, accent: Color, inward: Int, onTap: () -> Unit) {
-    val reveal by rememberUpdatedState(onTap)
+internal fun DockHandle(vertical: Boolean, inward: Int, onReveal: () -> Unit) {
+    val reveal by rememberUpdatedState(onReveal)
     var pulled by remember { mutableFloatStateOf(0f) }
     Box(
-        Modifier.fillMaxSize().clickable(onClick = onTap).pointerInput(vertical, inward) {
+        Modifier.fillMaxSize().pointerInput(vertical, inward) {
             detectDragGestures(onDragStart = { pulled = 0f }) { c, d ->
                 c.consume()
                 val before = pulled
@@ -326,27 +327,7 @@ internal fun DockHandle(vertical: Boolean, accent: Color, inward: Int, onTap: ()
                 if (before < SWIPE_PX && pulled >= SWIPE_PX) reveal()
             }
         },
-        if (vertical) (if (inward > 0) Alignment.CenterStart else Alignment.CenterEnd) else Alignment.BottomCenter,
-    ) {
-        // slightly angled tab (trapezoid, wide side on the screen edge) with an arrow towards where the dock comes from
-        val ink = onAccent(accent)
-        Canvas(Modifier.size(if (vertical) 24.dp else 150.dp, if (vertical) 150.dp else 24.dp)) {
-            val w = size.width; val h = size.height
-            val tab = Path().apply {
-                if (vertical && inward > 0) { moveTo(0f, 0f); lineTo(w, h * 0.14f); lineTo(w, h * 0.86f); lineTo(0f, h) }
-                else if (vertical) { moveTo(w, 0f); lineTo(0f, h * 0.14f); lineTo(0f, h * 0.86f); lineTo(w, h) }
-                else { moveTo(0f, h); lineTo(w * 0.14f, 0f); lineTo(w * 0.86f, 0f); lineTo(w, h) }
-                close()
-            }
-            drawPath(tab, accent)
-            val a = Path().apply {
-                if (vertical && inward > 0) { moveTo(w * 0.35f, h * 0.43f); lineTo(w * 0.65f, h * 0.5f); lineTo(w * 0.35f, h * 0.57f) }
-                else if (vertical) { moveTo(w * 0.65f, h * 0.43f); lineTo(w * 0.35f, h * 0.5f); lineTo(w * 0.65f, h * 0.57f) }
-                else { moveTo(w * 0.45f, h * 0.7f); lineTo(w * 0.5f, h * 0.3f); lineTo(w * 0.55f, h * 0.7f) }
-            }
-            drawPath(a, ink, style = Stroke(3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-    }
+    )
 }
 
 internal fun dockSize(p: Prefs): Modifier =

@@ -60,7 +60,9 @@ class IlluminationMonitor(context: Context) {
             readSettings()
         }
         if (source == LedSource.AUTO || source == LedSource.SYSFS) {
-            poll = scope.launch { while (isActive) { readSysfs(); delay(C.POLL_MS) } }
+            // paths that do not exist on this unit are dropped up front; with none left there is nothing to poll
+            val paths = C.SYSFS_PATHS.filter { File(it).canRead() }
+            if (paths.isNotEmpty()) poll = scope.launch { while (isActive) { readSysfs(paths); delay(C.POLL_MS) } }
         }
     }
 
@@ -86,8 +88,8 @@ class IlluminationMonitor(context: Context) {
         }
     }
 
-    private fun readSysfs() {
-        for (path in C.SYSFS_PATHS) {
+    private fun readSysfs(paths: List<String>) {
+        for (path in paths) {
             val v = runCatching { File(path).readText() }.getOrNull() ?: continue
             C.parse(v)?.let { publish(it, "sysfs:$path"); return }
         }

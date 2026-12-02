@@ -14,12 +14,14 @@ internal class CarVoltage(private val ctx: Context) {
     private var mgr: Any? = null
     private var getters: List<Method> = emptyList()
     private var tried = false
+    private val dead = HashSet<Method>()
 
     fun read(): Float? {
         if (!tried) connect()
         val fromMcu = mcuVolts()
         val m = mgr ?: return fromMcu
-        val probed = getters.mapNotNull { g -> runCatching { norm((g.invoke(m) as Number).toDouble()) }.getOrNull() }.maxOrNull()?.toFloat()
+        // a getter that throws once is dropped for good: no exception + reflection cost on every tick
+        val probed = getters.filter { it !in dead }.mapNotNull { g -> runCatching { norm((g.invoke(m) as Number).toDouble()) }.onFailure { dead.add(g) }.getOrNull() }.maxOrNull()?.toFloat()
         return listOfNotNull(fromMcu, probed).maxOrNull()
     }
 
@@ -38,13 +40,20 @@ internal class CarVoltage(private val ctx: Context) {
             mcu?.let { Log.i(TAG, "mcu methods: " + it.javaClass.methods.map { m -> "${m.name}/${m.parameterCount}" }.distinct().sorted().joinToString(",")) }
         }
         val m = mcu ?: return null
-        return runCatching { m.javaClass.getMethod("getPowerVoltage").invoke(m) }
+        if (!mcuGetterTried) {
+            mcuGetterTried = true
+            mcuGetter = runCatching { m.javaClass.getMethod("getPowerVoltage") }.onFailure { Log.w(TAG, "getPowerVoltage: not available") }.getOrNull()
+        }
+        val g = mcuGetter ?: return null
+        return runCatching { g.invoke(m) }
             .onSuccess { if (!mcuLogged) { mcuLogged = true; Log.i(TAG, "getPowerVoltage = $it") } }
             .onFailure { if (!mcuLogged) { mcuLogged = true; Log.w(TAG, "getPowerVoltage: ${it.cause ?: it}") } }
             .getOrNull()?.let { (it as? Number)?.toDouble()?.let { v -> norm(v) }?.toFloat() }
     }
 
     private var mcuLogged = false
+    private var mcuGetter: Method? = null
+    private var mcuGetterTried = false
 
     private fun connect() {
         tried = true

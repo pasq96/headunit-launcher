@@ -23,7 +23,7 @@ import android.content.res.Resources
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.media.AudioManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.awaitClose
@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import java.io.File
+import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -117,7 +118,7 @@ object CarTools {
     private val supplyFiles: List<File> by lazy {
         File("/sys/class/power_supply").listFiles()?.flatMap { d ->
             listOf("voltage_now", "voltage_avg", "input_voltage", "vbus_voltage").map { File(d, it) }
-        }.orEmpty()
+        }?.filter { it.canRead() }.orEmpty()   // most of the 4 names do not exist per node: probe once, not with an exception per tick
     }
 
     private fun supplyVolts(): Float? = supplyFiles
@@ -127,7 +128,7 @@ object CarTools {
 
     /** Hottest thermal zone, in °C (sysfs reports millidegrees on most kernels). */
     private val thermalFiles: List<File> by lazy {
-        File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }?.map { File(it, "temp") }.orEmpty()
+        File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }?.map { File(it, "temp") }?.filter { it.canRead() }.orEmpty()
     }
 
     private fun cpuTempC(): Float? =
@@ -137,13 +138,16 @@ object CarTools {
             .filter { it in 1f..150f }
             .maxOrNull()
 
+    /** Hidden hotspot getter, resolved once (null when this build does not have it). */
+    private val apMethod: Method? by lazy { runCatching { WifiManager::class.java.getMethod("isWifiApEnabled") }.getOrNull() }
+
     @Suppress("DEPRECATION")
     private fun readLinks(ctx: Context): Links {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
         val wm = ctx.applicationContext.getSystemService(WifiManager::class.java)
-        val ap = runCatching { WifiManager::class.java.getMethod("isWifiApEnabled").invoke(wm) as Boolean }.getOrDefault(false)
-        val bt = runCatching { BluetoothAdapter.getDefaultAdapter()?.isEnabled == true }.getOrDefault(false)
+        val ap = apMethod?.let { m -> runCatching { m.invoke(wm) as Boolean }.getOrDefault(false) } ?: false
+        val bt = runCatching { ctx.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true }.getOrDefault(false)
         return Links(caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true, ap, bt)
     }
 

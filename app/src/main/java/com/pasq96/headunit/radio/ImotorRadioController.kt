@@ -37,6 +37,8 @@ interface ImotorRadioController {
     fun setBand(band: Band)
     fun toggleBand()
     fun toggleMute()
+    /** Starts the radio if it is stopped (mode on + the last station); no-op while it plays. */
+    fun resume() {}
     fun toggleAf()
     fun toggleTa()
     fun toggleStereo()

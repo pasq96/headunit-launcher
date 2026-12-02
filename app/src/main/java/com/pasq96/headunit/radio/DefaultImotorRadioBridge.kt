@@ -240,6 +240,12 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
             if (st.freqKhz > 0) fw.call("play", code(st.band), if (st.band == Band.AM) st.freqKhz else st.freqKhz / 10, -1)
         }
     }
+    override fun resume() = run {
+        val st = _state.value
+        touch { copy(muted = false) }
+        fw.call("setRadioMode", 1)
+        if (st.freqKhz > 0) fw.call("play", code(st.band), if (st.band == Band.AM) st.freqKhz else st.freqKhz / 10, -1)
+    }
     override fun toggleAf() = run { fw.call("switchAf") }
     override fun toggleTa() = run { fw.call("switchTa") }
     override fun toggleStereo() = run { fw.call("switchStereo") }

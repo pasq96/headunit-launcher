@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -107,6 +108,7 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
     val drawerPx = with(LocalDensity.current) { drawerW.toPx() + 8.dp.toPx() }
     val prog = remember { Animatable(0f) }          // 0 = hidden, 1 = shown; follows the finger while dragging
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { vm.radio.resume() }
     val settle = { to: Float -> scope.launch { prog.animateTo(to, tween(240)) }; Unit }
     val open = prog.value > 0.5f
     Box(Modifier.fillMaxSize().background(Bg)) {
@@ -145,9 +147,10 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
             RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekDown() }) { Glyph(G.SEEK_DOWN, TextHi, 44.dp) }
             if (tune) {
                 RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.step(false, step) }) { Glyph(G.STEP_DOWN, TextHi, 40.dp) }
+                // play / stop: always the accent colour and wider, so it cannot be mistaken for the grey step arrows
+                RadioBtn(Modifier.weight(1.4f), true, accent, { vm.radio.toggleMute() }) { Glyph(if (r.muted) G.PLAY else G.STOP, onAccent(accent), 44.dp) }
                 RadioBtn(Modifier.weight(1f), r.scanning, accent, { if (r.scanning) vm.radio.stopSeek() else vm.radio.autoScan() }) { Txt(if (r.scanning) "■" else "SCAN", 20, if (r.scanning) onAccent(accent) else TextHi, bold = true) }
                 RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.step(true, step) }) { Glyph(G.STEP_UP, TextHi, 40.dp) }
-                RadioBtn(Modifier.weight(1f), r.muted, accent, { vm.radio.toggleMute() }) { Glyph(if (r.muted) G.PLAY else G.STOP, if (r.muted) onAccent(accent) else TextHi, 36.dp) }
             }
             RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekUp() }) { Glyph(G.SEEK_UP, TextHi, 44.dp) }
         }

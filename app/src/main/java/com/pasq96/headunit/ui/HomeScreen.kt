@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import java.util.Locale
@@ -274,15 +275,15 @@ private fun MediaCard(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifi
     val ctx = LocalContext.current
     val np by vm.media.state.collectAsStateWithLifecycle()
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Surface).clickable { (np.pkg ?: p.mediaPkg)?.let { Embedder.launch(ctx, it) } }.padding(16.dp),
+        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable { (np.pkg ?: p.mediaPkg)?.let { Embedder.launch(ctx, it) } }.padding(16.dp),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         if (!np.hasAccess) {
             Txt(str(R.string.media_need_access), 16, TextLo, align = TextAlign.Center, maxLines = 3)
-            Box(Modifier.padding(top = 12.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(accent).clickable { openNotificationAccess(ctx) }.padding(horizontal = 24.dp), Alignment.Center) { Txt(str(R.string.media_enable), 16, onAccent(accent), bold = true) }
+            Button(str(R.string.media_enable), accent, { openNotificationAccess(ctx) }, Modifier.padding(top = Sp.m))
             return@Column
         }
-        Box(Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)).background(Surface2), Alignment.Center) {
+        Box(Modifier.size(160.dp).clip(RoundedCornerShape(Rad.s)).background(Surface2), Alignment.Center) {
             np.art?.let { Image(it, null, Modifier.fillMaxSize()) }
         }
         Txt(np.title ?: str(R.string.media_no_track), 22, bold = true, modifier = Modifier.padding(top = 12.dp), align = TextAlign.Center)
@@ -293,7 +294,7 @@ private fun MediaCard(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifi
             GlyphButton(G.NEXT, TextHi, { vm.media.next() }, 64.dp, 36.dp)
         }
         (np.pkg ?: p.mediaPkg)?.let { src ->
-            Txt(str(R.string.media_open_source), 14, accent, modifier = Modifier.padding(top = 8.dp).clickable { Embedder.launch(ctx, src) }.padding(12.dp))
+            Box(Modifier.padding(top = Sp.s).heightIn(min = Sp.touch).clickable { Embedder.launch(ctx, src) }.padding(horizontal = Sp.m), Alignment.Center) { Txt(str(R.string.media_open_source), T.caption, accent) }
         }
     }
 }
@@ -338,8 +339,8 @@ private fun Dock(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color) 
     val icon: @Composable (AppInfo) -> Unit = { a -> DockIcon(a, a.pkg == p.navPkg || a.pkg == p.mediaPkg, p.iconDp, p.dockLabels && (p.dock != com.pasq96.headunit.data.DockPos.BOTTOM || p.dockDp >= p.iconDp + 40), vm, accent) }
     val buttons: @Composable () -> Unit = {
         GlyphButton(when (p.panels) { Panels.BOTH -> G.SPLIT; Panels.NAV -> G.SOLO_L; Panels.MEDIA -> G.SOLO_R }, TextHi, { vm.cyclePanels() })
-        GlyphButton(G.GEAR, TextHi, { vm.settings = !vm.settings; vm.drawer = false })
-        GlyphButton(G.GRID, accent, { vm.drawer = !vm.drawer }, glyph = 36.dp)
+        GlyphButton(G.GEAR, TextHi, { vm.settings = !vm.settings; vm.drawer = false }, desc = str(R.string.settings_title))
+        GlyphButton(G.GRID, accent, { vm.drawer = !vm.drawer }, glyph = 36.dp, desc = str(R.string.drawer_title))
     }
     if (vertical) {
         Column(mod.padding(vertical = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
@@ -361,13 +362,13 @@ private fun Dock(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color) 
 private fun DockIcon(a: AppInfo, role: Boolean, iconDp: Int, labels: Boolean, vm: LauncherHub, accent: Color) {
     val ctx = LocalContext.current
     Column(
-        Modifier.clip(RoundedCornerShape(14.dp))
+        Modifier.clip(RoundedCornerShape(Rad.s))
             .androidxCombined(onClick = { vm.recordUse(a.pkg); Embedder.launch(ctx, a.pkg, vm.boundsFor(a.pkg)) }, onLong = { vm.menuApp = a })
-            .then(if (role) Modifier.border(2.dp, accent, RoundedCornerShape(14.dp)) else Modifier).padding(4.dp),
+            .then(if (role) Modifier.border(2.dp, accent, RoundedCornerShape(Rad.s)) else Modifier).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(a.icon, a.label, Modifier.size(iconDp.dp))
-        if (labels) Txt(a.label, 12, TextLo, modifier = Modifier.width(iconDp.dp + 8.dp), align = TextAlign.Center)
+        if (labels) Txt(a.label, T.caption, TextLo, modifier = Modifier.width(iconDp.dp + 8.dp), align = TextAlign.Center)
     }
 }
 
@@ -387,7 +388,7 @@ private fun ClockBlock(p: Prefs, vertical: Boolean, vm: LauncherHub) {
     val clock: @Composable () -> Unit = {
         Column(Modifier.clickable { vm.clockScreen = true }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Txt(time, 26, bold = true)
-            if (p.showDate) Txt(date, 13, TextLo)
+            if (p.showDate) Txt(date, T.caption, TextLo)
         }
     }
     if (vertical) {

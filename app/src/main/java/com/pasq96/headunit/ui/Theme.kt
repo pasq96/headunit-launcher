@@ -15,6 +15,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pasq96.headunit.data.Lang
 import com.pasq96.headunit.data.ThemeMode
@@ -23,8 +24,8 @@ import java.util.Locale
 @Immutable
 class Palette(val bg: Color, val surface: Color, val surface2: Color, val hi: Color, val lo: Color)
 
-val DarkPalette = Palette(Color(0xFF0B0F14), Color(0xFF151B23), Color(0xFF212A36), Color(0xFFEAF0F6), Color(0xFF8A97A6))
-val LightPalette = Palette(Color(0xFFF2F5F9), Color(0xFFFFFFFF), Color(0xFFE1E7EE), Color(0xFF10151B), Color(0xFF5B6773))
+val DarkPalette = Palette(Color(0xFF0B0F14), Color(0xFF151B23), Color(0xFF212A36), Color(0xFFEAF0F6), Color(0xFFA9B5C3))
+val LightPalette = Palette(Color(0xFFF2F5F9), Color(0xFFFFFFFF), Color(0xFFE1E7EE), Color(0xFF10151B), Color(0xFF4A5560))
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 private val LocalL10n = staticCompositionLocalOf<Context> { error("HeadUnitTheme missing") }
@@ -41,6 +42,43 @@ val OnAccent = Color(0xFF0B0F14)
 fun onAccent(c: Color): Color = if (c.luminance() > 0.4f) OnAccent else Color.White
 
 val Warn: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFFC62828) else Color(0xFFFF5252)
+
+val Ok: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFF2E7D32) else Color(0xFF66BB6A)
+val Info: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFF1565C0) else Color(0xFF64B5F6)
+val Divider: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.lo.copy(alpha = 0.3f)
+
+// ---- design tokens ----
+
+/** Spacing scale (dp). */
+object Sp {
+    val xs = 4.dp; val s = 8.dp; val m = 12.dp; val l = 16.dp; val xl = 24.dp; val xxl = 32.dp
+    /** Minimum touch target. */
+    val touch = 56.dp
+}
+
+/** Corner radii (dp); circles use CircleShape. */
+object Rad { val s = 12.dp; val m = 16.dp; val l = 24.dp }
+
+/** Icon sizes (dp). */
+object Ico { val s = 20.dp; val m = 28.dp; val l = 40.dp }
+
+/** Motion durations (ms). */
+object Mo { const val fast = 120; const val base = 240; const val slow = 650 }
+
+/** Semantic text style: size in sp (14 minimum) + weight. */
+@Immutable
+class TextSpec(val size: Int, val bold: Boolean = false)
+
+/** Type scale. */
+object T {
+    val caption = TextSpec(14)
+    val body = TextSpec(16)
+    val bodyStrong = TextSpec(16, true)
+    val section = TextSpec(14, true)
+    val value = TextSpec(20, true)
+    val title = TextSpec(22, true)
+    val display = TextSpec(34, true)
+}
 
 /** Palette + language for one Compose root (activity, dock window, panels window): each root reads the same hub state. */
 @Composable

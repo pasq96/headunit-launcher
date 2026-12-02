@@ -263,4 +263,6 @@
     <string name="eq_p_pop">Pop</string>
     <string name="eq_p_voice">Voce</string>
     <string name="eq_p_jazz">Jazz</string>
+    <string name="eq_p_electronic">Elettronica</string>
+    <string name="eq_p_techno">Techno</string>
 </resources>

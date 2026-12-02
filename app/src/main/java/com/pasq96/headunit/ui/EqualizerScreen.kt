@@ -241,6 +241,8 @@ private enum class EqPreset(val label: Int, val gain: (Float) -> Float) {
     ROCK(R.string.eq_p_rock, { f -> 8f * ramp(f, 200f, 60f) - 4f * bump(f, 800f, 1.2f) + 7f * ramp(f, 3000f, 8000f) }),
     POP(R.string.eq_p_pop, { f -> 4f * ramp(f, 150f, 50f) + 5f * bump(f, 1500f, 1.3f) + 3f * ramp(f, 4000f, 9000f) - 2f * bump(f, 120f, 0.5f) }),
     VOICE(R.string.eq_p_voice, { f -> -6f * ramp(f, 200f, 60f) + 8f * bump(f, 2000f, 1.1f) - 3f * ramp(f, 8000f, 14000f) }),
+    ELECTRONIC(R.string.eq_p_electronic, { f -> 7f * ramp(f, 140f, 45f) - 3f * bump(f, 600f, 1.3f) + 2f * bump(f, 3500f, 1f) + 6f * ramp(f, 5000f, 12000f) }),
+    TECHNO(R.string.eq_p_techno, { f -> 9f * bump(f, 55f, 1.1f) + 3f * ramp(f, 120f, 40f) - 4f * bump(f, 350f, 1.2f) + 2f * bump(f, 3000f, 1f) + 5f * ramp(f, 6000f, 14000f) }),
     JAZZ(R.string.eq_p_jazz, { f -> 4f * ramp(f, 150f, 60f) + 2f * bump(f, 1000f, 1.5f) + 3f * ramp(f, 5000f, 10000f) }),
 }
 

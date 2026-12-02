@@ -48,8 +48,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         val t0 = SystemClock.uptimeMillis()
-        // hold the splash until the app list is ready (capped), so the home never pops in half-built
-        splash.setKeepOnScreenCondition { vm.apps.value.isEmpty() && SystemClock.uptimeMillis() - t0 < 1500 }
+        // hold the splash until the app list and the stored prefs are ready (capped), so the home never pops in half-built
+        splash.setKeepOnScreenCondition { (vm.apps.value.isEmpty() || !vm.prefsLoaded) && SystemClock.uptimeMillis() - t0 < 1500 }
         splash.setOnExitAnimationListener { v ->
             v.view.animate().alpha(0f).setDuration(220).withEndAction { v.remove() }.start()
         }
@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
 
         // The dim overlay is a window of this process: re-apply it whenever the setting changes or the launcher restarts.
         lifecycleScope.launch {
-            combine(vm.prefs.map { it.dimMode to it.nightAlpha }.distinctUntilChanged(), vm.lit) { (mode, a), lit -> vm.dimOn(vm.prefs.value.copy(dimMode = mode), lit) to a }
+            // the dim window is dropped while reversing: the camera image must not be darkened
+            combine(vm.prefs.map { it.dimMode to it.nightAlpha }.distinctUntilChanged(), vm.lit, vm.reversing) { (mode, a), lit, rev -> (vm.dimOn(vm.prefs.value.copy(dimMode = mode), lit) && !rev) to a }
                 .distinctUntilChanged().collect { (on, a) -> CarTools.setNightOverlay(this@MainActivity, on, a) }
         }
         lifecycleScope.launch { vm.prefs.map { it.dockOverlay }.distinctUntilChanged().collect { OverlayService.sync(this@MainActivity) } }
@@ -161,7 +162,7 @@ class MainActivity : ComponentActivity() {
         wakeJob = lifecycleScope.launch {
             val p = vm.loadedPrefs()
             delay(p.wakeDelaySec * 1000L)
-            CarTools.setNightOverlay(this@MainActivity, vm.dimOn(), p.nightAlpha)
+            CarTools.setNightOverlay(this@MainActivity, vm.dimOn() && !vm.reversing.value, p.nightAlpha)
             OverlayService.sync(this@MainActivity)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { vm.media.start(); vm.radio.start() }
             if (!p.resumeOnWake) return@launch

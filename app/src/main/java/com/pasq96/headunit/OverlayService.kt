@@ -34,12 +34,9 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import androidx.compose.ui.graphics.Color
 import com.pasq96.headunit.data.DockPos
-import com.pasq96.headunit.data.accentArgb
 import com.pasq96.headunit.data.Prefs
 import com.pasq96.headunit.embed.Embedder
-import com.pasq96.headunit.system.Previews
 import com.pasq96.headunit.ui.DockHandle
 import com.pasq96.headunit.ui.DockLayer
 import com.pasq96.headunit.ui.ShieldTile
@@ -49,8 +46,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -90,6 +85,7 @@ class OverlayService : Service() {
         scope.launch { hub.prefs.map { Triple(it.dockOverlay, it.dock, it.dockDp) }.distinctUntilChanged().collect { updateDock(hub.prefs.value) } }
         scope.launch { snapshotFlow { hub.hasOverlay() }.collect { updatePanels(it) } }
         watchForeground()
+        scope.launch { hub.reversing.collect { reversing = it; updateDock(hub.prefs.value); updatePanels(hub.hasOverlay()); updateShields() } }
         scope.launch { snapshotFlow { hub.brightOverride }.collect { updateBrightness(it) } }
         scope.launch { hub.prefs.map { listOf(it.embedWindows, it.panels, it.navPkg, it.mediaPkg, it.mediaMode) }.distinctUntilChanged().collect { updateShields() } }
         scope.launch { snapshotFlow { Triple(hub.homeVisible, hub.hasOverlay(), hub.navRect to hub.mediaRect) }.debounce(100).collect { updateShields() } }
@@ -114,6 +110,7 @@ class OverlayService : Service() {
     }
 
     @Volatile private var dockHidden = false
+    private var reversing = false
     @Volatile private var peekUntil = 0L
     private var handleView: ComposeView? = null
 
@@ -129,8 +126,8 @@ class OverlayService : Service() {
         }
         val v = handleView
         if (v == null) {
-            val nv = composeView { DockHandle(p.dock != DockPos.BOTTOM, if (p.dock == DockPos.RIGHT) -1 else 1) { peekUntil = System.currentTimeMillis() + PEEK_MS; dockHidden = false; updateDock(hub.prefs.value) } }
-            if (runCatching { wm.addView(nv, lp) }.isSuccess) handleView = nv
+            val nv = composeView { DockHandle(p.dock != DockPos.BOTTOM, if (p.dock == DockPos.RIGHT) -1 else 1) { peekUntil = System.currentTimeMillis() + PEEK_MS; dockHidden = false; updateDock(hub.prefs.value); scope.launch { delay(PEEK_MS + 100); applyDockVisibility() } } }
+            if (tryAdd(nv, lp)) handleView = nv
         } else runCatching { wm.updateViewLayout(v, lp) }
     }
 
@@ -141,7 +138,7 @@ class OverlayService : Service() {
     private fun applyDockVisibility() {
         val p = hub.prefs.value
         var hide = false
-        if (p.dockOverlay && p.dockHideFull && getSystemService(PowerManager::class.java).isInteractive) {
+        if (p.dockOverlay && p.dockHideFull && hub.screenOn) {
             val cur = fgPkg
             // any app that took the screen over from the launcher hides the dock, plus the listed ones even when the launcher is still visible
             val fullscreen = !hub.homeVisible && cur != null && cur != packageName
@@ -152,21 +149,20 @@ class OverlayService : Service() {
 
     private fun watchForeground() = scope.launch {
         launch { snapshotFlow { hub.homeVisible }.collect { if (it) fgPkg = packageName; applyDockVisibility() } }
-        val pm = getSystemService(PowerManager::class.java)
-        var since = System.currentTimeMillis() - 60_000
-        while (isActive) {
-            val p = hub.prefs.value
-            if (p.dockOverlay && p.dockHideFull && pm.isInteractive) {
-                val now = System.currentTimeMillis()
-                fgPkg = withContext(Dispatchers.IO) { Previews.resumedBetween(this@OverlayService, since, now) } ?: fgPkg
-                since = now - 500
-            }
-            applyDockVisibility()
-            delay(1_000)
-        }
+        // the shared tracker in the hub does the usage-event reads; here only its result is applied
+        launch { hub.tracker.resumes.collect { hub.tracker.top?.let { top -> fgPkg = top }; applyDockVisibility() } }
+        launch { snapshotFlow { hub.screenOn }.collect { applyDockVisibility() } }
+        launch { hub.prefs.map { Triple(it.dockOverlay, it.dockHideFull, it.dockHideApps) }.distinctUntilChanged().collect { applyDockVisibility() } }
     }
 
     private fun updateDock(p: Prefs) {
+        if (reversing) {
+            // camera view: nothing of ours may sit above it; the dock stays "owned" so the in-activity one does not show
+            dockView?.let { runCatching { wm.removeView(it) } }
+            dockView = null
+            updateHandle(p, false)
+            return
+        }
         if (dockHidden && p.dockOverlay) {
             // hidden but still "owned" by the service, so the in-activity dock does not pop up behind it
             dockView?.let { runCatching { wm.removeView(it) } }
@@ -189,7 +185,7 @@ class OverlayService : Service() {
         val v = dockView
         if (v == null) {
             val nv = composeView { DockLayer(hub) }
-            if (runCatching { wm.addView(nv, lp) }.isSuccess) { dockView = nv; hub.dockInOverlay = true }
+            if (tryAdd(nv, lp)) { dockView = nv; hub.dockInOverlay = true }
         } else runCatching { wm.updateViewLayout(v, lp) }
     }
 
@@ -201,27 +197,29 @@ class OverlayService : Service() {
             it.screenBrightness = level.coerceIn(0.01f, 1f)
         }
         val v = brightView
-        if (v == null) { val nv = View(this); if (runCatching { wm.addView(nv, lp) }.isSuccess) brightView = nv }
+        if (v == null) { val nv = View(this); if (tryAdd(nv, lp)) brightView = nv }
         else runCatching { wm.updateViewLayout(v, lp) }
     }
 
-    private fun updatePanels(open: Boolean) {
+    private fun updatePanels(wantOpen: Boolean) {
+        val open = wantOpen && !reversing
         if (open && panelView == null) {
             // focusable window: it is the one that receives the head unit's BACK key while a panel is open
             val nv = backCatcher({ hub.closeOverlays() }) { OverlayLayer(hub) }
             // not layout-in-screen: panels stay inside the area left by the system bars instead of sliding under them
             val lp = params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, Gravity.NO_GRAVITY, inScreen = false, focusable = true)
-            if (runCatching { wm.addView(nv, lp) }.isSuccess) panelView = nv
+            if (tryAdd(nv, lp)) panelView = nv
         } else if (!open && panelView != null) {
             runCatching { wm.removeView(panelView) }
             panelView = null
         }
-        hub.overlayInWindow = true // while the service runs, panels always belong to it (even when closed)
+        // while the service runs panels belong to it (even when closed); if the window could not be added the activity draws them inline
+        hub.overlayInWindow = !open || panelView != null
     }
 
     /** One transparent window per hosted panel app, above the freeform window: hides its title bar and swallows touches. */
     private fun updateShields() {
-        val want = hub.shields().associateBy { it.slot }
+        val want = (if (reversing) emptyList() else hub.shields()).associateBy { it.slot }
         shieldViews.keys.toList().forEach { slot ->
             val cur = shieldViews[slot] ?: return@forEach
             if (want[slot]?.pkg != cur.second) { runCatching { wm.removeView(cur.first) }; shieldViews.remove(slot) }
@@ -233,10 +231,13 @@ class OverlayService : Service() {
             val cur = shieldViews[s.slot]
             if (cur == null) {
                 val nv = composeView { ShieldTile(hub, s.pkg) }
-                if (runCatching { wm.addView(nv, lp) }.isSuccess) shieldViews[s.slot] = nv to s.pkg
+                if (tryAdd(nv, lp)) shieldViews[s.slot] = nv to s.pkg
             } else runCatching { wm.updateViewLayout(cur.first, lp) }
         }
     }
+
+    /** addView can fail (overlay permission revoked, window token gone): log it and let the caller keep its state consistent. */
+    private fun tryAdd(v: View, lp: WindowManager.LayoutParams): Boolean = try { wm.addView(v, lp); true } catch (e: Exception) { Log.w("HUOverlay", "addView failed", e); false }
 
     private fun params(w: Int, h: Int, gravity: Int, inScreen: Boolean = true, focusable: Boolean = false) = WindowManager.LayoutParams(
         w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,

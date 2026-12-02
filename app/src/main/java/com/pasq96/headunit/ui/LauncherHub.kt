@@ -20,7 +20,15 @@ import kotlinx.coroutines.delay
 import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.pasq96.headunit.system.ForegroundTracker
 import com.pasq96.headunit.system.Previews
+import com.pasq96.headunit.system.VehicleSignals
+import com.pasq96.headunit.tools.SysTop
+import com.pasq96.headunit.data.LedSource
+import android.os.PowerManager
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.update
 import com.pasq96.headunit.data.AppInfo
@@ -68,18 +76,28 @@ class LauncherHub(private val app: Application) {
     private var loadJob: Job? = null
     var bootHandled = false
     private val store = SettingsStore(app)
-    val prefs: StateFlow<Prefs> = store.prefs.stateIn(scope, SharingStarted.Eagerly, Prefs())
+    /** False until the stored preferences arrived: the splash waits for it so the first frame is not drawn with defaults. */
+    @Volatile var prefsLoaded = false; private set
+    val prefs: StateFlow<Prefs> = store.prefs.onEach { prefsLoaded = true }.stateIn(scope, SharingStarted.Eagerly, Prefs())
     val apps = MutableStateFlow<List<AppInfo>>(emptyList())
     /** Latest still of the nav / player app, shown in its panel. */
     val previews = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     private val lastCap = HashMap<String, Long>()
+    private val previewLoaded = HashSet<String>()
+    /** The one usage-event reader: dock hiding, hosted-app keeper and preview capture all read from it. */
+    val tracker = ForegroundTracker(app)
     val media = MediaRepo(app)
     val radio: ImotorRadioController = DefaultImotorRadioBridge(app)
     val audio = AudioFx(app)
     val music = MusicPlayer(app)
     val illumination = IlluminationMonitor(app)
-    /** Button LEDs lit (true), off (false) or unknown (null). */
-    val lit: StateFlow<Boolean?> = illumination.state.map { it.on }.stateIn(scope, SharingStarted.Eagerly, null)
+    val vehicle = VehicleSignals(app)
+    /** Reverse gear engaged: overlay windows step aside so the camera view is never covered. */
+    val reversing: StateFlow<Boolean> = vehicle.state.map { it.reversing }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, false)
+    /** Button LEDs lit (true), off (false) or unknown (null); the firmware ILL signal wins when the source allows broadcasts. */
+    val lit: StateFlow<Boolean?> = combine(illumination.state, vehicle.state, prefs.map { it.ledSource to it.ledInvert }.distinctUntilChanged()) { r, v, cfg ->
+        v.ill?.takeIf { cfg.first == LedSource.AUTO || cfg.first == LedSource.BROADCAST }?.let { it != cfg.second } ?: r.on
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
     var drawer by mutableStateOf(false)
     var radioScreen by mutableStateOf(false)         // full radio section opened from the radio tile
@@ -98,10 +116,29 @@ class LauncherHub(private val app: Application) {
     var phoneTick by mutableIntStateOf(0)           // bumped when the phone permissions answer comes back
     var storageTick by mutableIntStateOf(0)        // bumped when the storage permission answer comes back
     var gpsTick by mutableIntStateOf(0)            // bumped when the location permission answer comes back
+    var homeVisible by mutableStateOf(false)       // launcher activity on screen
+    private val kick = Channel<Unit>(Channel.CONFLATED)
+    var screenOn by mutableStateOf(true)           // display awake: background pollers sleep while false
 
     init {
         reloadApps()
-        scope.launch(Dispatchers.IO) { while (isActive) { delay(3_000); runCatching { previewTick() } } }
+        vehicle.start()
+        screenOn = app.getSystemService(PowerManager::class.java).isInteractive
+        ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                screenOn = i.action == Intent.ACTION_SCREEN_ON
+                if (!screenOn) releaseSessions()
+            }
+        }, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        scope.launch { snapshotFlow { homeVisible to screenOn }.collect { kick.trySend(Unit) } }
+        scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                if (screenOn) runCatching { trackTick() }
+                // 1 s only while something else is in front and the dock may need to step aside; otherwise 3 s
+                val p = prefs.value
+                withTimeoutOrNull(if (!homeVisible && p.dockOverlay && p.dockHideFull) 1_000L else 3_000L) { kick.receive() }
+            }
+        }
         // Icons are rasterised once; afterwards only a package change refreshes the list.
         val pkgFilter = IntentFilter(Intent.ACTION_PACKAGE_ADDED).apply {
             addAction(Intent.ACTION_PACKAGE_REMOVED); addAction(Intent.ACTION_PACKAGE_REPLACED); addDataScheme("package")
@@ -122,26 +159,33 @@ class LauncherHub(private val app: Application) {
     // Last measured panel windows (screen px), used to open an app straight into its panel.
     var navRect by mutableStateOf<Rect?>(null)
     var mediaRect by mutableStateOf<Rect?>(null)
-    var homeVisible by mutableStateOf(false)       // launcher activity on screen
 
     suspend fun loadedPrefs(): Prefs = store.prefs.first()
 
     private var reloadJob: Job? = null
 
-    private fun previewTick() {
+    /** Closes the kept adb sessions (display off, low memory); they reopen on demand. Never on the main thread: they are lock-guarded. */
+    fun releaseSessions() { scope.launch(Dispatchers.IO) { Previews.release(); SysTop.release() } }
+
+    /** One pass of the shared poller: refresh the usage tracker if anyone needs it, then maybe capture a still. */
+    private fun trackTick() {
         val p = prefs.value
         val pkgs = listOfNotNull(p.navPkg, p.mediaPkg.takeIf { p.mediaMode == MediaMode.EMBED })
-        if (pkgs.isEmpty()) return
-        for (pkg in pkgs) if (pkg !in previews.value) Previews.load(app, pkg)?.let { b -> previews.update { it + (pkg to b.asImageBitmap()) } }
-        if (!p.previews) return
-        val fg = Previews.foreground(app)?.takeIf { it in pkgs } ?: return
+        for (pkg in pkgs) if (previewLoaded.add(pkg)) Previews.load(app, pkg)?.let { b -> previews.update { it + (pkg to b.asImageBitmap()) } }
+        val still = p.previews && pkgs.isNotEmpty()
+        if (!(p.dockOverlay && p.dockHideFull) && !(p.embedWindows && pkgs.isNotEmpty()) && !still) return
+        tracker.poll()
+        if (!still) return
+        val fg = tracker.top?.takeIf { it in pkgs } ?: return
         val now = SystemClock.elapsedRealtime()
-        if (now - (lastCap[fg] ?: 0L) < 10_000) return
+        if (now - (lastCap[fg] ?: -CAPTURE_MS) < CAPTURE_MS) return   // PNG-encoding a full screen is costly: keep it rare
         lastCap[fg] = now
         val b = Previews.capture(app) ?: return
         previews.update { it + (fg to b.asImageBitmap()) }
         Previews.save(app, fg, b)
     }
+    fun trimMemory() = releaseSessions()
+
     fun reloadApps() { loadJob?.cancel(); loadJob = scope.launch { apps.value = AppRepo.load(app) } }
 
     fun <V> set(key: Preferences.Key<V>, value: V) { scope.launch { store.set(key, value) } }
@@ -294,4 +338,7 @@ class LauncherHub(private val app: Application) {
         radio.setFrequency(target)
     }
 
+    private companion object {
+        const val CAPTURE_MS = 60_000L
+    }
 }

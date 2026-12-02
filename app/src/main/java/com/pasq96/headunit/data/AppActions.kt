@@ -25,21 +25,21 @@ object AppActions {
     /** Blocking: call off the main thread. */
     // package names reach a shell line: accept only valid Java-style identifiers
     private val PKG = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
-    private fun valid(ctx: Context, pkg: String) = PKG.matches(pkg)
+    private fun valid(pkg: String) = PKG.matches(pkg)
 
     fun clearCache(ctx: Context, pkg: String): Result {
-        if (!valid(ctx, pkg)) return Result.SETTINGS
+        if (!valid(pkg)) return Result.SETTINGS
         // the adb uid cannot touch another app's dirs, so without root this falls back to the system screen
         return if (shell("test -w /data/data/$pkg/cache && rm -rf /data/data/$pkg/cache/* /data/data/$pkg/code_cache/* /sdcard/Android/data/$pkg/cache/*")) Result.DONE else settings(ctx, pkg)
     }
 
     fun clearData(ctx: Context, pkg: String): Result {
-        if (!valid(ctx, pkg) || pkg == ctx.packageName) return Result.SETTINGS
+        if (!valid(pkg) || pkg == ctx.packageName) return Result.SETTINGS
         return if (shell("pm clear $pkg") || InternalAdb.run(ctx, "pm clear $pkg")) Result.DONE else settings(ctx, pkg)
     }
 
     fun forceStop(ctx: Context, pkg: String): Result {
-        if (!valid(ctx, pkg)) return Result.SETTINGS
+        if (!valid(pkg)) return Result.SETTINGS
         if (shell("am force-stop $pkg") || InternalAdb.run(ctx, "am force-stop $pkg")) return Result.DONE
         // no privileged path: end background processes, then let the user confirm on the app screen
         (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(pkg)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -92,20 +93,17 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
     }
 
     Box(Modifier.fillMaxSize().background(Bg)) {
-        Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(16.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Labeled(str(R.string.tools_title), G.GAUGE, TextHi, 26, bold = true, glyph = 32.dp)
-                GlyphButton(G.CLOSE, TextHi, close)
-            }
-            Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().padding(Sp.xl), Arrangement.spacedBy(Sp.l)) {
+            ScreenHeader(str(R.string.tools_title), G.GAUGE, close)
+            Row(Modifier.fillMaxSize(), Arrangement.spacedBy(Sp.l)) {
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Sp.m)) {
                     val v = st?.battV
                     Metric(str(R.string.stat_battery), v?.let { "%.1f V".format(it) } ?: str(R.string.stat_na), G.POWER, battery.v, accent, lo = null)
                     if (gps) Metric(str(R.string.stat_gps_speed), speed?.let { "${it.roundToInt()} km/h" } ?: str(R.string.stat_no_fix), G.NAV, spd.v, accent, lo = 0f)
                     else Card { Chip(str(R.string.gps_enable), false, accent, icon = G.NAV) { vm.requestLocation() } }
                     ScreenCard(vm, accent)
                 }
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Sp.m)) {
                     val t = st?.cpuC
                     Metric(str(R.string.stat_cpu_temp), t?.let { "${it.roundToInt()} °C" } ?: str(R.string.stat_na), G.GAUGE, temp.v, accent, if (t != null && t >= p.tempWarnC) Warn else TextHi)
                     Metric(str(R.string.tools_cpu_load), top?.load?.let { "${it.roundToInt()} %" } ?: str(R.string.stat_na), G.DATA, load.v, accent, lo = 0f, hi = 100f)
@@ -116,15 +114,19 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
                 }
                 Card(Modifier.weight(1.15f).fillMaxHeight()) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Labeled(str(R.string.tools_processes), G.DATA, TextLo, 15)
-                        top?.tasks?.let { Txt(str(R.string.tools_tasks, it), 14, TextLo) }
+                        Labeled(str(R.string.tools_processes), G.DATA, TextLo, T.body.size)
+                        top?.tasks?.let { Txt(str(R.string.tools_tasks, it), T.caption, TextLo) }
                     }
                     val rows = top?.rows.orEmpty()
-                    if (rows.isEmpty()) Txt(str(if (!topTried) R.string.stat_na else if (SysTop.failure != null) R.string.tools_top_adb else R.string.tools_top_na), 14, TextLo, maxLines = 3, modifier = Modifier.padding(top = 10.dp))
+                    if (rows.isEmpty()) {
+                        if (!topTried) Loading()
+                        else if (SysTop.failure != null) Banner(BannerKind.WARN, str(R.string.tools_top_adb), Modifier.padding(top = Sp.m))
+                        else EmptyState(G.INFO, str(R.string.tools_top_na))
+                    }
                     LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp)) {
                         itemsIndexed(rows, key = { i, r -> "$i-${r.name}" }) { _, r ->
-                            Row(Modifier.fillMaxWidth().height(40.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { Txt(r.name, 15, TextHi) }
+                            Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { Txt(r.name, T.body, TextHi) }
                                 Txt("%.0f%%".format(r.cpu), 14, if (r.cpu >= 50f) Warn else TextLo, bold = true)
                                 if (r.ramMb > 0) Txt("${r.ramMb} MB", 14, TextLo)
                             }
@@ -138,7 +140,7 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
 
 @Composable
 private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface2).padding(14.dp)) { content() }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.m)).background(Surface2).padding(Sp.l)) { content() }
 
 /** Title + big value + optional fill bar + sparkline. */
 @Composable
@@ -147,7 +149,7 @@ private fun Metric(
     lo: Float? = null, hi: Float? = null, bar: Float? = null,
 ) = Card {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Labeled(title, icon, TextLo, 15)
+        Labeled(title, icon, TextLo, T.body.size)
         Txt(value, 26, valueColor, bold = true)
     }
     if (bar != null) Bar(bar, accent, Modifier.padding(top = 8.dp))
@@ -156,23 +158,28 @@ private fun Metric(
 
 @Composable
 private fun Bar(frac: Float, accent: Color, modifier: Modifier = Modifier, h: Dp = 10.dp) =
-    Box(modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h / 2)).background(Surface)) {
+    Box(modifier.fillMaxWidth().height(h).clip(CircleShape).background(Surface)) {
         Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight().background(accent))
     }
 
 @Composable
 private fun Spark(data: List<Float>, accent: Color, modifier: Modifier, lo: Float?, hi: Float?) {
+    val line = remember { Path() }; val fill = remember { Path() }
     Canvas(modifier) {
         if (data.size < 2) return@Canvas
         val mn = lo ?: (data.minOrNull() ?: 0f)
         val top = hi ?: (data.maxOrNull() ?: 1f)
         val mx = if (top - mn < 1e-3f) mn + 1f else top
-        val pts = data.mapIndexed { i, v -> Offset(size.width * i / (data.size - 1), size.height * (1f - ((v - mn) / (mx - mn)).coerceIn(0f, 1f))) }
-        val line = Path().apply { moveTo(pts[0].x, pts[0].y); for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y) }
-        val fill = Path().apply { addPath(line); lineTo(pts.last().x, size.height); lineTo(pts[0].x, size.height); close() }
+        val n = data.size - 1
+        fun px(i: Int) = size.width * i / n
+        fun py(v: Float) = size.height * (1f - ((v - mn) / (mx - mn)).coerceIn(0f, 1f))
+        line.rewind(); fill.rewind()
+        line.moveTo(0f, py(data[0]))
+        for (i in 1..n) line.lineTo(px(i), py(data[i]))
+        fill.addPath(line); fill.lineTo(size.width, size.height); fill.lineTo(0f, size.height); fill.close()
         drawPath(fill, Brush.verticalGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent)))
-        drawPath(line, accent, style = Stroke(4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawCircle(accent, 6f, pts.last())
+        drawPath(line, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(accent, 3.dp.toPx(), Offset(size.width, py(data[n])))
     }
 }
 
@@ -183,7 +190,7 @@ private fun Storage(accent: Color) {
     }
     Card {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Labeled(str(R.string.tools_storage), G.FOLDER, TextLo, 15)
+            Labeled(str(R.string.tools_storage), G.FOLDER, TextLo, T.body.size)
             Txt(if (total > 0) "%.1f / %.1f GB".format((total - free) / 1e9, total / 1e9) else str(R.string.stat_na), 20, TextHi, bold = true)
         }
         if (total > 0) Bar((total - free).toFloat() / total, accent, Modifier.padding(top = 8.dp))
@@ -195,7 +202,7 @@ private fun Uptime(st: Any?) {
     val up = remember(st) { SystemClock.elapsedRealtime() / 60_000 }
     Card {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Labeled(str(R.string.tools_uptime), G.CLOCK, TextLo, 15)
+            Labeled(str(R.string.tools_uptime), G.CLOCK, TextLo, T.body.size)
             Txt("%d:%02d".format(up / 60, up % 60), 20, TextHi, bold = true)
         }
     }
@@ -212,7 +219,7 @@ private fun ScreenCard(vm: LauncherHub, accent: Color) {
     val commit = { f: Float -> applied = f; vm.brightOverride = f.coerceAtLeast(0.03f); failed = !CarTools.setBrightnessFraction(ctx, f) }
     Card {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Labeled(str(R.string.sec_screen), G.SUN, TextLo, 15)
+            Labeled(str(R.string.sec_screen), G.SUN, TextLo, T.body.size)
             if (canWrite) Txt("${(level * 100).roundToInt()} %", 22, TextHi, bold = true)
         }
         if (!canWrite) Box(Modifier.padding(top = 8.dp)) {

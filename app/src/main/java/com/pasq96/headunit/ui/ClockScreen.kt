@@ -63,7 +63,7 @@ internal fun ClockScreen(vm: LauncherHub, accent: Color) {
     val ampm = remember(now, loc) { SimpleDateFormat("a", loc).format(now) }
 
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp), Arrangement.spacedBy(28.dp)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = Sp.xxl, vertical = Sp.xl), Arrangement.spacedBy(Sp.xxl)) {
             BoxWithConstraints(Modifier.weight(1.15f).fillMaxHeight()) {
                 val w = minOf((maxWidth - 70.dp) / 4.4f, (maxHeight * 0.44f) / 1.4f, 130.dp)
                 val h = w * 1.4f
@@ -80,7 +80,7 @@ internal fun ClockScreen(vm: LauncherHub, accent: Color) {
             }
             MonthCalendar(loc, accent, Modifier.weight(1f).fillMaxHeight().padding(top = 52.dp))
         }
-        Box(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 22.dp)) { GlyphButton(G.CLOSE, TextHi, close) }
+        Box(Modifier.align(Alignment.TopEnd).padding(top = Sp.m, end = Sp.xl)) { GlyphButton(G.CLOSE, TextHi, close) }
     }
 }
 
@@ -118,7 +118,7 @@ private fun FlipDigit(d: String, w: Dp, h: Dp) {
 
 @Composable
 private fun Half(d: String, top: Boolean, w: Dp, h: Dp, mod: Modifier = Modifier) {
-    val r = 14.dp
+    val r = Rad.s
     val shape = if (top) RoundedCornerShape(topStart = r, topEnd = r) else RoundedCornerShape(bottomStart = r, bottomEnd = r)
     val bg = if (top) Surface2 else lerp(Surface2, Color.Black, 0.14f)
     Box(mod.size(w, h / 2).clip(shape).background(bg)) {
@@ -144,10 +144,10 @@ private fun MonthCalendar(loc: Locale, accent: Color, modifier: Modifier) {
         List(7) { i -> f.format(Calendar.getInstance(loc).apply { set(Calendar.DAY_OF_WEEK, (first - 1 + i) % 7 + 1) }.time).uppercase() }
     }
     val isNow = off == 0
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Surface2).padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            Txt(title, 22, bold = true, modifier = Modifier.weight(1f))
-            if (!isNow) Chip(str(R.string.clock_today), false, accent, height = 40.dp) { off = 0 }
+    Column(modifier.clip(RoundedCornerShape(Rad.m)).background(Surface2).padding(Sp.l)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.xs), Alignment.CenterVertically) {
+            Txt(title, T.title, modifier = Modifier.weight(1f))
+            if (!isNow) Chip(str(R.string.clock_today), false, accent) { off = 0 }
             GlyphButton(G.PREV, TextHi, { off-- })
             GlyphButton(G.NEXT, TextHi, { off++ })
         }

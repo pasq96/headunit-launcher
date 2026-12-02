@@ -21,6 +21,7 @@
     <string name="phone_filter_all">All</string>
     <string name="phone_filter_missed">Missed</string>
     <string name="phone_sync_failed">Sync failed: check the connected phone and try again</string>
+    <string name="phone_set_default">Set as phone app</string>
     <string name="phone_in_call_open">Call in progress: open</string>
 
     <string name="call_incoming">Incoming call</string>

@@ -21,6 +21,7 @@
     <string name="phone_filter_all">Tutte</string>
     <string name="phone_filter_missed">Perse</string>
     <string name="phone_sync_failed">Sincronizzazione non riuscita: controlla il telefono collegato e riprova</string>
+    <string name="phone_set_default">Imposta come app telefono</string>
     <string name="phone_in_call_open">Chiamata in corso: apri</string>
 
     <string name="call_incoming">Chiamata in arrivo</string>

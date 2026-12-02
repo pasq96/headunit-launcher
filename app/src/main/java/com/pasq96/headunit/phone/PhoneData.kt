@@ -1,81 +1,166 @@
 package com.pasq96.headunit.phone
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone as PhoneKind
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-class Contact(val name: String, val number: String, val starred: Boolean)
-class CallEntry(val name: String?, val number: String, val type: Int, val date: Long)
+class Contact(val name: String, val number: String, val starred: Boolean, val id: Long)
+
+/** One call-log row; consecutive calls with the same number and the same missed/answered class are folded into [count]. */
+data class CallEntry(val name: String?, val number: String, val type: Int, val date: Long, val count: Int = 1, val unread: Boolean = false)
 
 /** Bluetooth phone data: contacts are synced into ContactsContract by the PBAP client, calls go through Telecom (HFP). */
 object PhoneData {
-    val PERMS = arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG)
+    /** Needed for the screen to work at all. */
+    private val REQUIRED = arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG)
 
-    fun granted(ctx: Context) = PERMS.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+    /** Requested together; the write ones are optional (star toggle, mark-as-read) and only declared once the manifest has them. */
+    val PERMS = REQUIRED + arrayOf(Manifest.permission.WRITE_CONTACTS, Manifest.permission.WRITE_CALL_LOG)
+
+    fun granted(ctx: Context) = REQUIRED.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Number typed by an external DIAL intent, consumed by the keypad. */
+    private val _pendingNumber = MutableStateFlow<String?>(null)
+    val pendingNumber: StateFlow<String?> = _pendingNumber.asStateFlow()
+    fun offerNumber(n: String?) { _pendingNumber.value = n }
+
+    /** Set by a VIEW calls intent: the phone screen opens on the call log. */
+    private val _pendingRecents = MutableStateFlow(false)
+    val pendingRecents: StateFlow<Boolean> = _pendingRecents.asStateFlow()
+    fun offerRecents(on: Boolean) { _pendingRecents.value = on }
 
     /** HFP client (profile 16) connected to a phone. */
+    @Suppress("DEPRECATION")
     fun hfpConnected(): Boolean = runCatching {
-        @Suppress("DEPRECATION") android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.getProfileConnectionState(16) == android.bluetooth.BluetoothProfile.STATE_CONNECTED
+        BluetoothAdapter.getDefaultAdapter()?.getProfileConnectionState(16) == BluetoothProfile.STATE_CONNECTED
     }.getOrDefault(false)
 
     /**
      * Phonebook download, as the stock contacts app does it: PBAP client proxy (profile 17) connected to the HFP device,
      * then startDownload(1). Blocking, call off the main thread; false when no phone is connected or the stack refuses.
+     * Both proxies are closed on every exit path, including one that connects after the wait timed out.
      */
-    fun syncPhonebook(ctx: Context): Boolean = runCatching {
-        val ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter() ?: return false
-        val got = arrayOfNulls<android.bluetooth.BluetoothProfile>(2)
-        val latch = java.util.concurrent.CountDownLatch(2)
-        fun proxy(profile: Int, slot: Int) = ad.getProfileProxy(ctx, object : android.bluetooth.BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(p: Int, pr: android.bluetooth.BluetoothProfile) { got[slot] = pr; latch.countDown() }
+    @Suppress("DEPRECATION")
+    fun syncPhonebook(ctx: Context): Boolean {
+        val ad = BluetoothAdapter.getDefaultAdapter() ?: return false
+        val profiles = intArrayOf(16, 17)
+        val got = arrayOfNulls<BluetoothProfile>(2)
+        val latch = CountDownLatch(2)
+        val lock = Any()
+        var closed = false
+        fun proxy(slot: Int) = ad.getProfileProxy(ctx, object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(p: Int, pr: BluetoothProfile) {
+                synchronized(lock) { if (closed) ad.closeProfileProxy(p, pr) else got[slot] = pr }
+                latch.countDown()
+            }
             override fun onServiceDisconnected(p: Int) {}
-        }, profile)
-        if (!proxy(16, 0) || !proxy(17, 1)) return false
-        if (!latch.await(4, java.util.concurrent.TimeUnit.SECONDS)) return false
-        val dev = got[0]?.connectedDevices?.firstOrNull() ?: return false
-        val pbap = got[1] ?: return false
-        pbap.javaClass.getMethod("connect", android.bluetooth.BluetoothDevice::class.java).invoke(pbap, dev)
-        Thread.sleep(1500)
-        val ok = pbap.javaClass.getMethod("startDownload", Int::class.javaPrimitiveType).invoke(pbap, 1) as? Boolean ?: false
-        got.forEachIndexed { i, pr -> pr?.let { ad.closeProfileProxy(if (i == 0) 16 else 17, it) } }
-        ok
-    }.getOrDefault(false)
+        }, profiles[slot])
+        fun download(): Boolean {
+            if (!proxy(0) || !proxy(1)) return false
+            if (!latch.await(4, TimeUnit.SECONDS)) return false
+            val dev = got[0]?.connectedDevices?.firstOrNull() ?: return false
+            val pbap = got[1] ?: return false
+            pbap.javaClass.getMethod("connect", BluetoothDevice::class.java).invoke(pbap, dev)
+            Thread.sleep(1500)
+            return pbap.javaClass.getMethod("startDownload", Int::class.javaPrimitiveType).invoke(pbap, 1) as? Boolean ?: false
+        }
+        return try {
+            runCatching { download() }.getOrDefault(false)
+        } finally {
+            synchronized(lock) {
+                closed = true
+                got.forEachIndexed { i, pr -> if (pr != null) ad.closeProfileProxy(profiles[i], pr) }
+            }
+        }
+    }
 
     fun contacts(ctx: Context): List<Contact> = runCatching {
         val out = ArrayList<Contact>()
+        val seen = HashSet<String>()
         ctx.contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.STARRED),
-            null, null, "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE NOCASE ASC",
+            PhoneKind.CONTENT_URI, arrayOf(PhoneKind.DISPLAY_NAME, PhoneKind.NUMBER, PhoneKind.STARRED, PhoneKind.CONTACT_ID),
+            null, null, "${PhoneKind.DISPLAY_NAME} COLLATE NOCASE ASC",
         )?.use { c ->
             while (c.moveToNext()) {
                 val n = c.getString(1)?.trim().orEmpty()
-                if (n.isNotEmpty()) out.add(Contact(c.getString(0)?.trim().orEmpty().ifEmpty { n }, n, c.getInt(2) == 1))
+                val id = c.getLong(3)
+                // the provider returns one row per stored number: the same number twice under one contact is noise
+                if (n.isNotEmpty() && seen.add("$id:${n.filter { it.isDigit() || it == '+' }}")) {
+                    out.add(Contact(c.getString(0)?.trim().orEmpty().ifEmpty { n }, n, c.getInt(2) == 1, id))
+                }
             }
         }
         out
     }.getOrDefault(emptyList())
 
+    /** Stars or unstars a contact (needs WRITE_CONTACTS); false when the provider refused. */
+    fun setStarred(ctx: Context, contactId: Long, starred: Boolean): Boolean = runCatching {
+        val v = ContentValues().apply { put(ContactsContract.Contacts.STARRED, if (starred) 1 else 0) }
+        ctx.contentResolver.update(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId), v, null, null) > 0
+    }.getOrDefault(false)
+
+    fun isMissed(type: Int) = type == CallLog.Calls.MISSED_TYPE || type == CallLog.Calls.REJECTED_TYPE
+
     fun recents(ctx: Context): List<CallEntry> = runCatching {
         val out = ArrayList<CallEntry>()
         ctx.contentResolver.query(
-            CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE),
+            CallLog.Calls.CONTENT_URI,
+            arrayOf(CallLog.Calls.CACHED_NAME, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.NEW),
             null, null, "${CallLog.Calls.DATE} DESC",
         )?.use { c ->
-            while (c.moveToNext() && out.size < 100) out.add(CallEntry(c.getString(0), c.getString(1).orEmpty(), c.getInt(2), c.getLong(3)))
+            var rows = 0
+            while (c.moveToNext() && rows++ < MAX_LOG_ROWS) {
+                val number = c.getString(1).orEmpty()
+                val type = c.getInt(2)
+                val unread = c.getInt(4) == 1
+                val last = out.lastOrNull()
+                if (last != null && last.number == number && isMissed(last.type) == isMissed(type)) {
+                    out[out.size - 1] = last.copy(count = last.count + 1, unread = last.unread || unread)
+                } else if (out.size < MAX_LOG_GROUPS) {
+                    out.add(CallEntry(c.getString(0), number, type, c.getLong(3), 1, unread))
+                } else break
+            }
         }
         out
     }.getOrDefault(emptyList())
 
-    /** Places the call; the stock dialer's InCallService still draws the in-call screen. */
+    /** Clears the "new" flag of every call-log row (needs WRITE_CALL_LOG); false when nothing changed. */
+    fun markRead(ctx: Context): Boolean = runCatching {
+        val v = ContentValues().apply { put(CallLog.Calls.NEW, 0); put(CallLog.Calls.IS_READ, 1) }
+        ctx.contentResolver.update(CallLog.Calls.CONTENT_URI, v, "${CallLog.Calls.NEW} = 1", null) > 0
+    }.getOrDefault(false)
+
+    /** Number of the most recent outgoing call, for redial. */
+    fun lastOutgoing(ctx: Context): String? = runCatching {
+        ctx.contentResolver.query(
+            CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.NUMBER), "${CallLog.Calls.TYPE} = ?", arrayOf(CallLog.Calls.OUTGOING_TYPE.toString()),
+            "${CallLog.Calls.DATE} DESC",
+        )?.use { c -> if (c.moveToFirst()) c.getString(0)?.trim()?.takeIf { it.isNotEmpty() } else null }
+    }.getOrNull()
+
+    /** Places the call; the in-call screen comes from CallService when the launcher holds the dialer role, else from the stock dialer. */
     fun dial(ctx: Context, number: String): Boolean = runCatching {
         ctx.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
         true
     }.getOrDefault(false)
+
+    private const val MAX_LOG_ROWS = 400
+    private const val MAX_LOG_GROUPS = 100
 }

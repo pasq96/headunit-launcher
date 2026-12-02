@@ -1,15 +1,25 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +27,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -27,6 +39,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -41,8 +54,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
+import com.pasq96.headunit.R
 
 @Composable
 fun Txt(
@@ -63,13 +82,42 @@ fun Txt(
     overflow = TextOverflow.Ellipsis, maxLines = maxLines,
 )
 
+/** Semantic overload: `Txt(text, T.body)`. */
+@Composable
+fun Txt(
+    text: String, style: TextSpec, color: Color = TextHi,
+    modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Unspecified,
+) = Txt(text, style.size, color, style.bold, modifier, maxLines, align)
+
 // ---- icons drawn on Canvas: no icon library, no font glyph dependency ----
 
 enum class G { GRID, GAUGE, GEAR, SPLIT, SOLO_L, SOLO_R, PLAY, PAUSE, NEXT, PREV, CLOSE, SEEK_UP, SEEK_DOWN, STEP_UP, STEP_DOWN, EQ, FOLDER, SHUFFLE, REPEAT, CHEV_L, CHEV_R,
     INFO, TRASH, STOP, DATA, REFRESH, PIN, NAV, MUSIC, THEME, GLOBE, LED, DOCK, RADIO, CLOCK, POWER, SHIELD, SUN, WARN, CHECK, SIZE, SWAP, WIFI, BT, HOTSPOT, EYE, EYE_OFF, UP, DOWN, DEV, PHONE, BACKSPACE, PERSON, HEART }
 
 @Composable
-fun Glyph(g: G, color: Color, size: Dp = 32.dp) = Canvas(Modifier.size(size)) { drawGlyph(g, color) }
+fun Glyph(g: G, color: Color, size: Dp = 32.dp, desc: String? = null) =
+    Canvas(if (desc == null) Modifier.size(size) else Modifier.size(size).semantics { contentDescription = desc }) { drawGlyph(g, color) }
+
+/** Cog outline in unit space (scaled at draw time): 8 trapezoid teeth around a body, centre hole cut with even-odd fill. */
+private val GearPath: Path by lazy {
+    Path().apply {
+        fillType = PathFillType.EvenOdd
+        for (k in 0 until 8) for ((da, r) in listOf(-17.0 to 0.34, -10.0 to 0.46, 10.0 to 0.46, 17.0 to 0.34)) {
+            val a = Math.toRadians(k * 45.0 + da)
+            val x = 0.5f + cos(a).toFloat() * r.toFloat(); val y = 0.5f + sin(a).toFloat() * r.toFloat()
+            if (k == 0 && da == -17.0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+        addOval(Rect(Offset(0.5f, 0.5f), 0.14f))
+    }
+}
+
+/** Material "call" handset, 24-unit grid (parsed once). */
+private val PhonePath: Path by lazy {
+    androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+        "M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z",
+    ).toPath()
+}
 
 private fun DrawScope.drawGlyph(g: G, c: Color) {
     val w = size.width; val h = size.height; val sw = w * 0.09f
@@ -79,20 +127,7 @@ private fun DrawScope.drawGlyph(g: G, c: Color) {
             drawArc(c, 180f, 180f, false, Offset(w * 0.1f, h * 0.2f), Size(w * 0.8f, h * 0.8f), style = Stroke(sw, cap = StrokeCap.Round))
             drawLine(c, Offset(w * 0.5f, h * 0.6f), Offset(w * 0.72f, h * 0.38f), sw, StrokeCap.Round)
         }
-        G.GEAR -> {
-            // solid cog: 8 trapezoid teeth around a body, centre hole cut with even-odd fill
-            val path = Path().apply {
-                fillType = PathFillType.EvenOdd
-                for (k in 0 until 8) for ((da, r) in listOf(-17.0 to 0.34, -10.0 to 0.46, 10.0 to 0.46, 17.0 to 0.34)) {
-                    val a = Math.toRadians(k * 45.0 + da)
-                    val x = w / 2 + cos(a).toFloat() * w * r.toFloat(); val y = h / 2 + sin(a).toFloat() * h * r.toFloat()
-                    if (k == 0 && da == -17.0) moveTo(x, y) else lineTo(x, y)
-                }
-                close()
-                addOval(Rect(Offset(w / 2, h / 2), w * 0.14f))
-            }
-            drawPath(path, c)
-        }
+        G.GEAR -> scale(w, Offset.Zero) { drawPath(GearPath, c) }
         G.DEV -> {
             drawPath(Path().apply { moveTo(w * 0.34f, h * 0.26f); lineTo(w * 0.1f, h * 0.5f); lineTo(w * 0.34f, h * 0.74f) }, c, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
             drawPath(Path().apply { moveTo(w * 0.66f, h * 0.26f); lineTo(w * 0.9f, h * 0.5f); lineTo(w * 0.66f, h * 0.74f) }, c, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
@@ -180,13 +215,7 @@ private fun DrawScope.drawGlyph(g: G, c: Color) {
             for (r in listOf(0.22f, 0.4f, 0.58f)) drawArc(c, 225f, 90f, false, Offset(c0.x - w * r, c0.y - w * r), Size(w * r * 2, w * r * 2), style = Stroke(sw * 1.2f, cap = StrokeCap.Round))
             drawCircle(c, w * 0.07f, c0)
         }
-        G.PHONE -> {
-            // Material "call" handset, 24-unit grid
-            val hs = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
-                "M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z",
-            ).toPath()
-            scale(w / 24f, Offset.Zero) { drawPath(hs, c) }
-        }
+        G.PHONE -> scale(w / 24f, Offset.Zero) { drawPath(PhonePath, c) }
         G.PERSON -> {
             drawCircle(c, w * 0.2f, Offset(w * 0.5f, h * 0.32f))
             drawPath(Path().apply { moveTo(w * 0.12f, h * 0.88f); cubicTo(w * 0.12f, h * 0.56f, w * 0.88f, h * 0.56f, w * 0.88f, h * 0.88f); close() }, c)
@@ -229,60 +258,97 @@ private fun DrawScope.drawGlyph(g: G, c: Color) {
 
 @Composable
 fun Labeled(label: String, icon: G?, color: Color, size: Int = 17, bold: Boolean = false, glyph: Dp = 24.dp, modifier: Modifier = Modifier) =
-    Row(modifier, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Row(modifier, Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
         if (icon != null) Glyph(icon, color, glyph)
         Txt(label, size, color, bold, Modifier.weight(1f, fill = false))
     }
 
 @Composable
-fun SubLabel(text: String) = Txt(text, 13, TextLo, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+fun SubLabel(text: String) = Txt(text, T.caption, TextLo, modifier = Modifier.padding(top = Sp.m, bottom = Sp.s))
 
+/** Press feedback (scale + alpha, no ripple): reads the animated value in the draw phase only. */
 @Composable
-fun GlyphButton(g: G, tint: Color, onClick: () -> Unit, size: Dp = 56.dp, glyph: Dp = 32.dp) =
-    Box(Modifier.size(size).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick), Alignment.Center) { Glyph(g, tint, glyph) }
+private fun rememberPressFx(src: MutableInteractionSource): Modifier {
+    val pressed by src.collectIsPressedAsState()
+    val p by animateFloatAsState(if (pressed) 1f else 0f, tween(Mo.fast), label = "press")
+    return Modifier.graphicsLayer { val k = 1f - 0.03f * p; scaleX = k; scaleY = k; alpha = 1f - 0.15f * p }
+}
+
+/** Clickable box with press feedback and an explicit semantics role; the box itself is the hit area. */
+@Composable
+private fun Pressable(
+    modifier: Modifier, onClick: () -> Unit, role: Role = Role.Button, enabled: Boolean = true,
+    selected: Boolean? = null, desc: String? = null, content: @Composable BoxScope.() -> Unit,
+) {
+    val src = remember { MutableInteractionSource() }
+    val fx = rememberPressFx(src)
+    var m = fx.then(modifier)
+    if (desc != null) m = m.semantics { contentDescription = desc }
+    if (selected != null) m = m.semantics { this.selected = selected }
+    Box(m.clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick), Alignment.Center, content = content)
+}
+
+/** Icon-only button. A close glyph gets its description automatically; pass [desc] for the others. */
+@Composable
+fun GlyphButton(g: G, tint: Color, onClick: () -> Unit, size: Dp = Sp.touch, glyph: Dp = 32.dp, desc: String? = null) {
+    val d = desc ?: if (g == G.CLOSE) str(R.string.ui_close) else null
+    Pressable(Modifier.size(maxOf(size, Sp.touch)).clip(RoundedCornerShape(Rad.s)), onClick, desc = d) { Glyph(g, tint, glyph) }
+}
 
 @Composable
 fun Chip(label: String, selected: Boolean, accent: Color, height: Dp = 44.dp, icon: G? = null, onClick: () -> Unit) =
-    Box(
-        Modifier.height(height).clip(RoundedCornerShape(24.dp)).background(if (selected) accent else Surface2)
-            .clickable(onClick = onClick).padding(horizontal = 18.dp),
-        Alignment.Center,
-    ) { Labeled(label, icon, if (selected) onAccent(accent) else TextHi, 15, selected, 20.dp) }
+    Pressable(Modifier.height(maxOf(height, Sp.touch)), onClick, selected = selected) {
+        Box(
+            Modifier.height(height).clip(RoundedCornerShape(Rad.l)).background(if (selected) accent else Surface2).padding(horizontal = 18.dp),
+            Alignment.Center,
+        ) { Labeled(label, icon, if (selected) onAccent(accent) else TextHi, 16, selected, Ico.s) }
+    }
 
 @Composable
 fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) =
-    Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(if (selected) TextHi else Surface2).clickable(onClick = onClick), Alignment.Center) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(16.dp)).background(color))
+    Pressable(Modifier.size(Sp.touch), onClick, selected = selected) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(if (selected) TextHi else Surface2), Alignment.Center) {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(color))
+        }
     }
 
 /** Multicolour tile that opens the custom colour picker; shows the chosen colour in its centre when active. */
 @Composable
 fun RainbowSwatch(selected: Boolean, custom: Color, onClick: () -> Unit) =
-    Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(if (selected) TextHi else Surface2).clickable(onClick = onClick), Alignment.Center) {
-        Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(16.dp))
-                .background(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red))),
-            Alignment.Center,
-        ) { if (selected) Box(Modifier.size(14.dp).clip(RoundedCornerShape(7.dp)).background(custom)) }
+    Pressable(Modifier.size(Sp.touch), onClick, selected = selected) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(if (selected) TextHi else Surface2), Alignment.Center) {
+            Box(
+                Modifier.size(32.dp).clip(CircleShape)
+                    .background(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red))),
+                Alignment.Center,
+            ) { if (selected) Box(Modifier.size(14.dp).clip(CircleShape).background(custom)) }
+        }
     }
 
 @Composable
-fun ToggleRow(label: String, checked: Boolean, accent: Color, icon: G? = null, hint: String? = null, onChange: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onChange(!checked) }.padding(vertical = 6.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+fun ToggleRow(label: String, checked: Boolean, accent: Color, icon: G? = null, hint: String? = null, onChange: (Boolean) -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Sp.touch).then(rememberPressFx(src))
+            .toggleable(value = checked, interactionSource = src, indication = null, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 6.dp),
+        Arrangement.SpaceBetween, Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = Sp.l)) {
             Labeled(label, icon, TextHi, 16)
-            if (hint != null) Txt(hint, 12, TextLo, modifier = Modifier.padding(top = 2.dp), maxLines = 2)
+            if (hint != null) Txt(hint, T.caption, TextLo, modifier = Modifier.padding(top = 2.dp), maxLines = 2)
         }
         Box(
-            Modifier.width(52.dp).height(28.dp).clip(RoundedCornerShape(14.dp)).background(if (checked) accent else Surface2).padding(3.dp),
+            Modifier.width(52.dp).height(28.dp).clip(CircleShape).background(if (checked) accent else Surface2).padding(3.dp),
             if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-        ) { Box(Modifier.size(22.dp).clip(RoundedCornerShape(11.dp)).background(TextHi)) }
+        ) { Box(Modifier.size(22.dp).clip(CircleShape).background(TextHi)) }
     }
+}
 
 @Composable
 fun StepRow(label: String, value: String, accent: Color, onMinus: () -> Unit, onPlus: () -> Unit, icon: G? = null) =
-    Row(Modifier.fillMaxWidth().height(56.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Labeled(label, icon, TextHi, 16, modifier = Modifier.weight(1f).padding(end = 12.dp))
+    Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Labeled(label, icon, TextHi, 16, modifier = Modifier.weight(1f).padding(end = Sp.m))
         StepBtn("−", onMinus)
         Txt(value, 17, accent, bold = true, modifier = Modifier.width(76.dp), align = TextAlign.Center)
         StepBtn("+", onPlus)
@@ -290,7 +356,7 @@ fun StepRow(label: String, value: String, accent: Color, onMinus: () -> Unit, on
 
 @Composable
 private fun StepBtn(s: String, onClick: () -> Unit) =
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Surface2).clickable(onClick = onClick), Alignment.Center) { Txt(s, 22, bold = true) }
+    Pressable(Modifier.size(Sp.touch).clip(RoundedCornerShape(Rad.s)).background(Surface2), onClick) { Txt(s, 22, bold = true) }
 
 @Composable
 fun SimpleSlider(value: Float, accent: Color, onChange: (Float) -> Unit, onDone: () -> Unit = {}) {
@@ -298,28 +364,91 @@ fun SimpleSlider(value: Float, accent: Color, onChange: (Float) -> Unit, onDone:
     val change by rememberUpdatedState(onChange)
     val done by rememberUpdatedState(onDone)
     Box(
-        Modifier.fillMaxWidth().height(48.dp).onSizeChanged { w = it.width.coerceAtLeast(1) }
+        Modifier.fillMaxWidth().height(Sp.touch).onSizeChanged { w = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) { detectTapGestures { change((it.x / w).coerceIn(0f, 1f)); done() } }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(onDragEnd = { done() }, onDragCancel = { done() }) { c, _ -> c.consume(); change((c.position.x / w).coerceIn(0f, 1f)) }
             },
     ) {
         val track = Surface2
-        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(Sp.touch)) {
             val y = size.height / 2; val x = size.width * value.coerceIn(0f, 1f)
-            drawLine(track, Offset(0f, y), Offset(size.width, y), 10f, StrokeCap.Round)
-            drawLine(accent, Offset(0f, y), Offset(x, y), 10f, StrokeCap.Round)
-            drawCircle(accent, 16f, Offset(x, y))
+            val tw = 4.dp.toPx()
+            drawLine(track, Offset(0f, y), Offset(size.width, y), tw, StrokeCap.Round)
+            drawLine(accent, Offset(0f, y), Offset(x, y), tw, StrokeCap.Round)
+            drawCircle(accent, 9.dp.toPx(), Offset(x, y))
         }
     }
 }
 
 @Composable
 fun Section(title: String, accent: Color, icon: G? = null, content: @Composable () -> Unit) =
-    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(16.dp)).background(Surface2.copy(alpha = 0.4f)).padding(16.dp)) {
-        Labeled(title.uppercase(), icon, accent, 13, true, 18.dp)
+    Column(Modifier.fillMaxWidth().padding(bottom = Sp.l).clip(RoundedCornerShape(Rad.m)).background(Surface2.copy(alpha = 0.4f)).padding(Sp.l)) {
+        Labeled(title.uppercase(), icon, accent, T.section.size, T.section.bold, 18.dp)
         Spacer(Modifier.height(4.dp))
         content()
+    }
+
+// ---- shared states and chrome ----
+
+enum class BtnStyle { Primary, Secondary }
+
+/** 56dp pill button: accent fill (Primary) or raised surface (Secondary). */
+@Composable
+fun Button(label: String, accent: Color, onClick: () -> Unit, modifier: Modifier = Modifier, icon: G? = null, style: BtnStyle = BtnStyle.Primary, enabled: Boolean = true) {
+    val primary = style == BtnStyle.Primary
+    val fg = if (primary) onAccent(accent) else TextHi
+    Pressable(
+        modifier.height(Sp.touch).alpha(if (enabled) 1f else 0.5f).clip(RoundedCornerShape(Rad.l)).background(if (primary) accent else Surface2),
+        onClick, enabled = enabled,
+    ) { Labeled(label, icon, fg, 16, true, Ico.s, Modifier.padding(horizontal = Sp.xl)) }
+}
+
+/** Centered icon + message with an optional action slot (usually a [Button]). */
+@Composable
+fun EmptyState(icon: G, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) =
+    Column(modifier.fillMaxWidth().padding(Sp.xl), Arrangement.spacedBy(Sp.m), Alignment.CenterHorizontally) {
+        Glyph(icon, TextLo, Ico.l)
+        Txt(text, T.body, TextLo, maxLines = 4, align = TextAlign.Center)
+        if (action != null) action()
+    }
+
+/** Spinning refresh glyph + label; keep it composed only while something is loading. */
+@Composable
+fun Loading(modifier: Modifier = Modifier, text: String = str(R.string.ui_loading)) {
+    val angle by rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "angle")
+    Column(modifier.fillMaxWidth().padding(Sp.xl), Arrangement.spacedBy(Sp.m), Alignment.CenterHorizontally) {
+        Box(Modifier.graphicsLayer { rotationZ = angle }) { Glyph(G.REFRESH, TextLo, Ico.l) }
+        Txt(text, T.body, TextLo, align = TextAlign.Center)
+    }
+}
+
+enum class BannerKind { WARN, INFO, OK }
+
+/** Inline notice: tinted fill, status icon (shape, not only colour) and body-size text. */
+@Composable
+fun Banner(kind: BannerKind, text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    val tint = when (kind) { BannerKind.WARN -> Warn; BannerKind.INFO -> Info; BannerKind.OK -> Ok }
+    val icon = when (kind) { BannerKind.WARN -> G.WARN; BannerKind.INFO -> G.INFO; BannerKind.OK -> G.CHECK }
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.s)).background(tint.copy(alpha = 0.16f)).padding(Sp.m),
+        Arrangement.spacedBy(Sp.m), Alignment.CenterVertically,
+    ) {
+        Glyph(icon, tint, Ico.m)
+        Txt(text, T.body, TextHi, maxLines = 3, modifier = Modifier.weight(1f))
+        if (action != null) action()
+    }
+}
+
+/** Screen title row: optional icon, title, then [trailing] content and an optional close button. */
+@Composable
+fun ScreenHeader(title: String, icon: G? = null, onClose: (() -> Unit)? = null, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) =
+    Row(modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Labeled(title, icon, TextHi, T.title.size, T.title.bold, Ico.m, Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(Sp.s), verticalAlignment = Alignment.CenterVertically) {
+            trailing()
+            if (onClose != null) GlyphButton(G.CLOSE, TextHi, onClose)
+        }
     }
 
 /** tap + long-press helper (combinedClickable kept in one place). */

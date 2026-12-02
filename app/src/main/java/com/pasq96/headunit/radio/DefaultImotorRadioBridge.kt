@@ -130,9 +130,12 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
 
     /** Direct state read from the manager: works without READ_LOGS and keeps the panel live while the stock app is closed. */
     private fun poll() {
-        val st0 = fw.get("getCurrentStation") ?: return
-        val f = (call0(st0, "getFreq") as? Int)?.takeIf { it > 0 } ?: return
-        (call0(st0, "getBand") as? Int)?.let { bandOf(it) }
+        val st0 = fw.get("getCurrentStation")
+        // station object first, then the manager's own getters (the station is empty until the first tune after boot)
+        val f = st0?.let { (call0(it, "getFreq") as? Int)?.takeIf { v -> v > 0 } }
+            ?: fw.manager()?.let { m -> listOf("getCurrentFreq", "getCurrentFrequency", "getFreq").firstNotNullOfOrNull { n -> (call0(m, n) as? Int)?.takeIf { v -> v > 0 } } }
+            ?: return
+        st0?.let { s -> (call0(s, "getBand") as? Int)?.let { bandOf(it) } }
         apply(f)
         readList()
         val st = fw.get("getRadioStatus") ?: return
@@ -172,6 +175,8 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         if (l.isNotEmpty()) touch { copy(stockPresets = l) }
     }
 
+    private val prefs by lazy { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
+
     private fun touch(f: RadioState.() -> RadioState) { lastSeen = SystemClock.elapsedRealtime(); _state.update { it.f().copy(connected = true, live = true) } }
 
     /** FM comes as tens of kHz (9540 = 95.40 MHz), AM as kHz. */
@@ -181,6 +186,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         touch {
             // a new station invalidates the old RDS name until the next report
             val khz = if (fm) raw * 10 else raw
+            if (khz > 0) prefs.edit().putInt("last_khz", khz).apply()
             copy(freqKhz = khz, ps = if (khz != freqKhz) null else ps, rt = if (khz != freqKhz) null else rt, band = if (!fm) Band.AM else if (band == Band.AM) Band.FM1 else band)
         }
     }
@@ -244,7 +250,11 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val st = _state.value
         touch { copy(muted = false) }
         fw.call("setRadioMode", 1)
-        if (st.freqKhz > 0) fw.call("play", code(st.band), if (st.band == Band.AM) st.freqKhz else st.freqKhz / 10, -1)
+        // frequency unknown after boot: retune a known one so the display and seek/step start from a real station
+        val khz = st.freqKhz.takeIf { it > 0 } ?: prefs.getInt("last_khz", 0).takeIf { it > 0 } ?: st.stockPresets.firstOrNull() ?: 87_500
+        val band = if (khz < 2_000) Band.AM else st.band
+        apply(if (band == Band.AM) khz else khz / 10)
+        fw.call("play", code(band), if (band == Band.AM) khz else khz / 10, -1)
     }
     override fun toggleAf() = run { fw.call("switchAf") }
     override fun toggleTa() = run { fw.call("switchTa") }

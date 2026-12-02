@@ -1,7 +1,13 @@
 package com.pasq96.headunit.ui
 
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pasq96.headunit.audio.EqInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -52,17 +58,42 @@ import androidx.core.content.ContextCompat
 import com.pasq96.headunit.R
 import com.pasq96.headunit.audio.AudioFx
 
+/** Everything read from the firmware when the screen opens (binder calls: done off the main thread). */
+private class EqInit(
+    val info: EqInfo?, val style: Int, val vals: IntArray, val loud: Boolean, val sub: Boolean, val subOk: Boolean,
+    val loudRange: IntRange?, val loudLevel: Int,
+)
+
 @Composable
 internal fun EqualizerScreen(vm: LauncherHub, accent: Color) {
     val fx = vm.audio
     val ctx = LocalContext.current
-    val info = remember { fx.info() }
+    val scope = rememberCoroutineScope()
+    val init by produceState<EqInit?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val info = fx.info()
+            val st = fx.currentStyle()
+            EqInit(info, st, fx.values(st) ?: IntArray(0), fx.loudness(), fx.sub(), fx.subSupported(), fx.loudnessRange(), fx.loudnessLevel())
+        }
+    }
+    val fxErr by fx.error.collectAsStateWithLifecycle()
+    NativeFrame(vm, str(R.string.app_eq)) {
+        fxErr?.let { Txt(it, 13, Warn, maxLines = 2) }
+        val i = init
+        if (i == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Txt("…", 24, TextLo) }
+        else EqBody(fx, i, accent, ctx, scope)
+    }
+}
+
+@Composable
+private fun EqBody(fx: AudioFx, i: EqInit, accent: Color, ctx: Context, scope: CoroutineScope) {
+    val info = i.info
     var tab by remember { mutableIntStateOf(0) }
-    var style by remember { mutableIntStateOf(fx.currentStyle()) }
-    val vals = remember { mutableStateListOf<Int>().also { l -> fx.values(style)?.let { l.addAll(it.toList()) } } }
-    var loud by remember { mutableStateOf(fx.loudness()) }
-    var sub by remember { mutableStateOf(fx.sub()) }
-    val subOk = remember { fx.subSupported() }
+    var style by remember { mutableIntStateOf(i.style) }
+    val vals = remember { mutableStateListOf<Int>().also { l -> l.addAll(i.vals.toList()) } }
+    var loud by remember { mutableStateOf(i.loud) }
+    var loudLevel by remember { mutableIntStateOf(i.loudLevel) }
+    var sub by remember { mutableStateOf(i.sub) }
     var edited by remember { mutableStateOf(0L) }
     var genre by remember { mutableStateOf<EqPreset?>(null) }
     var genreOpen by remember { mutableStateOf(false) }
@@ -72,62 +103,95 @@ internal fun EqualizerScreen(vm: LauncherHub, accent: Color) {
     // follow changes made elsewhere (steering wheel, stock app); ignore echoes of our own edits
     DisposableEffect(Unit) {
         val rx = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) {
+            override fun onReceive(c: Context, intent: Intent) {
                 if (System.currentTimeMillis() - edited < 800) return
-                val s = fx.currentStyle(); load(s, fx.values(s)); loud = fx.loudness(); sub = fx.sub()
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) { val s = fx.currentStyle(); Triple(s, fx.values(s), fx.loudness() to fx.sub()) }
+                    load(r.first, r.second); loud = r.third.first; sub = r.third.second
+                }
             }
         }
         ContextCompat.registerReceiver(ctx, rx, IntentFilter(AudioFx.ACTION_CHANGED), ContextCompat.RECEIVER_EXPORTED)
         onDispose { runCatching { ctx.unregisterReceiver(rx) } }
     }
 
-    val setBand = { i: Int, v: Int ->
-        if (i in vals.indices && vals[i] != v) {
-            vals[i] = v; style = AudioFx.CUSTOM; genre = null; edited = System.currentTimeMillis()
+    val setBand = { b: Int, v: Int ->
+        if (b in vals.indices && vals[b] != v) {
+            vals[b] = v; style = AudioFx.CUSTOM; genre = null; edited = System.currentTimeMillis()
             fx.setValues(AudioFx.CUSTOM, vals.toIntArray())
         }
     }
 
-    NativeFrame(vm, str(R.string.app_eq), actions = {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Chip("EQ", tab == 0, accent, icon = G.EQ) { tab = 0 }
         Chip(str(R.string.eq_balance), tab == 1, accent, icon = G.SPLIT) { tab = 1 }
         Box(Modifier.width(18.dp))
         Chip(str(R.string.eq_loudness), loud, accent) { loud = !loud; fx.setLoudness(loud) }
-        if (subOk) Chip(str(R.string.eq_sub), sub, accent) { sub = !sub; fx.setSub(sub) }
-    }) {
-        val fxErr by produceState<String?>(null) { while (true) { value = fx.error(); delay(500) } }
-        fxErr?.let { Txt(it, 13, Warn, maxLines = 2) }
-        if (info == null) {
-            Box(Modifier.fillMaxSize(), Alignment.Center) { Txt(str(R.string.eq_unavailable), 18, TextLo, align = TextAlign.Center) }
-        } else if (tab == 0) {
-            // genre selector: one button, the list opens over the sliders (a scrolling chip row measures to zero width here)
-            Box(Modifier.fillMaxWidth().padding(top = 12.dp).zIndex(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Chip(str(R.string.eq_genre) + ": " + str(genre?.label ?: R.string.eq_custom), genreOpen, accent, icon = if (genreOpen) G.UP else G.DOWN) { genreOpen = !genreOpen }
-                    Chip(str(R.string.eq_reset), false, accent, icon = G.REFRESH) { genre = EqPreset.FLAT; fx.reset()?.let { load(AudioFx.FLAT, it) } }
+        if (i.subOk) Chip(str(R.string.eq_sub), sub, accent) { sub = !sub; fx.setSub(sub) }
+    }
+    if (info == null) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Txt(str(R.string.eq_unavailable), 18, TextLo, align = TextAlign.Center) }
+    } else if (tab == 0) {
+        // genre selector: one button, the list opens over the sliders (a scrolling chip row measures to zero width here)
+        Box(Modifier.fillMaxWidth().padding(top = 12.dp).zIndex(1f)) {
+            val styleIdx = info.styles.indexOf(style)
+            val styleName = info.titleRes.getOrNull(styleIdx)?.takeIf { it != 0 }?.let { str(it) } ?: if (style == AudioFx.CUSTOM) str(R.string.eq_custom) else "EQ $style"
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Chip(str(R.string.eq_genre) + ": " + (genre?.let { str(it.label) } ?: styleName), genreOpen, accent, icon = if (genreOpen) G.UP else G.DOWN) { genreOpen = !genreOpen }
+                Chip(str(R.string.eq_reset), false, accent, icon = G.REFRESH) {
+                    genre = EqPreset.FLAT; edited = System.currentTimeMillis()
+                    scope.launch { val v = withContext(Dispatchers.IO) { fx.reset() }; if (v != null) load(AudioFx.FLAT, v) }
                 }
-                if (genreOpen) Column(
-                    Modifier.padding(top = 54.dp).clip(RoundedCornerShape(18.dp)).background(Surface2).padding(12.dp),
-                    Arrangement.spacedBy(8.dp),
-                ) {
-                    EqPreset.entries.chunked(5).forEach { row ->
+                i.loudRange?.let { r ->
+                    Txt(str(R.string.eq_loudness_level), 14, TextLo)
+                    Box(Modifier.width(220.dp)) {
+                        SimpleSlider((loudLevel - r.first).toFloat() / (r.last - r.first), accent, {
+                            loudLevel = r.first + (it * (r.last - r.first)).roundToInt(); fx.setLoudnessLevel(loudLevel)
+                        })
+                    }
+                }
+            }
+            if (genreOpen) Column(
+                Modifier.padding(top = 54.dp).clip(RoundedCornerShape(18.dp)).background(Surface2).padding(12.dp),
+                Arrangement.spacedBy(8.dp),
+            ) {
+                // firmware styles: selecting one writes its own stored curve, same as the stock title buttons
+                val fw = info.styles.indices.filter { info.styles[it] != AudioFx.CUSTOM && info.titleRes[it] != 0 }
+                if (fw.isNotEmpty()) {
+                    Txt(str(R.string.eq_styles), 13, TextLo)
+                    fw.chunked(4).forEach { row ->
                         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                            row.forEach { pr ->
+                            row.forEach { k ->
                                 Box(Modifier.weight(1f)) {
-                                    Chip(str(pr.label), genre == pr, accent) {
-                                        val v = IntArray(info.hzs.size) { i -> pr.gain(parseHz(info.hzs[i])).roundToInt().coerceIn(info.min, info.max) }
-                                        fx.setValues(AudioFx.CUSTOM, v); load(AudioFx.CUSTOM, v); genre = pr; genreOpen = false
+                                    Chip(str(info.titleRes[k]), genre == null && style == info.styles[k], accent) {
+                                        edited = System.currentTimeMillis(); genre = null; genreOpen = false
+                                        scope.launch { val v = withContext(Dispatchers.IO) { fx.select(info.styles[k]) }; load(info.styles[k], v) }
                                     }
+                                }
+                            }
+                            repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+                        }
+                    }
+                    Txt(str(R.string.eq_genre), 13, TextLo)
+                }
+                EqPreset.entries.chunked(5).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                        row.forEach { pr ->
+                            Box(Modifier.weight(1f)) {
+                                Chip(str(pr.label), genre == pr, accent) {
+                                    val v = IntArray(info.hzs.size) { b -> pr.gain(parseHz(info.hzs[b])).roundToInt().coerceIn(info.min, info.max) }
+                                    edited = System.currentTimeMillis()
+                                    fx.setValues(AudioFx.CUSTOM, v); load(AudioFx.CUSTOM, v); genre = pr; genreOpen = false
                                 }
                             }
                         }
                     }
                 }
             }
-            Bands(info.hzs, vals, info.min, info.max, accent, setBand)
-        } else {
-            BalancePad(fx, accent)
         }
+        Bands(info.hzs, vals, info.min, info.max, accent, setBand)
+    } else {
+        BalancePad(fx, accent)
     }
 }
 
@@ -198,8 +262,16 @@ private val bandWidthTouch = 44.dp
 
 @Composable
 private fun BalancePad(fx: AudioFx, accent: Color) {
-    val (rw, rh) = remember { fx.balanceRect() }
-    var pos by remember { mutableStateOf(fx.balancePos()) }
+    val init by produceState<Triple<Int, Int, Pair<Int, Int>>?>(null) {
+        value = withContext(Dispatchers.IO) { val r = fx.balanceRect(); Triple(r.first, r.second, fx.balancePos()) }
+    }
+    val b = init ?: return
+    BalanceField(fx, accent, b.first, b.second, b.third)
+}
+
+@Composable
+private fun BalanceField(fx: AudioFx, accent: Color, rw: Int, rh: Int, start: Pair<Int, Int>) {
+    var pos by remember { mutableStateOf(start) }
     val apply = { x: Int, y: Int -> pos = x to y; fx.setBalance(x, y) }
     Row(Modifier.fillMaxSize().padding(top = 14.dp), Arrangement.spacedBy(20.dp)) {
         Box(

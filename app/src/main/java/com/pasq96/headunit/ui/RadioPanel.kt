@@ -114,7 +114,7 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
     Box(Modifier.fillMaxSize().background(Bg)) {
     // the radio's own memory when it reports one (like the stock app), otherwise the launcher's own list
     val stock = r.stockPresets.take(p.presetCount)
-    Row(Modifier.fillMaxSize().padding(start = 52.dp, top = 24.dp, end = 24.dp, bottom = 24.dp).pointerInput(Unit) { detectTapGestures { if (prog.value > 0.5f) settle(0f) } }, Arrangement.spacedBy(20.dp)) {
+    Row(Modifier.fillMaxSize().padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 24.dp).pointerInput(Unit) { detectTapGestures { if (prog.value > 0.5f) settle(0f) } }, Arrangement.spacedBy(20.dp)) {
     Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             if (tune) Band.entries.forEach { b -> Chip(b.label, r.band == b, accent, height = 56.dp) { vm.radio.setBand(b) } }

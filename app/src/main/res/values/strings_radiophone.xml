@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radio_favorites">Preferiti</string>
+    <string name="radio_memories">Memorie</string>
+    <string name="radio_fav_add">Aggiungi ai preferiti</string>
+    <string name="radio_fav_empty">Nessun preferito: tocca la stella per aggiungere la stazione sintonizzata</string>
+    <string name="radio_fav_rename">Rinomina</string>
+    <string name="radio_fav_name_hint">Nome stazione</string>
+    <string name="radio_ok">OK</string>
+    <string name="radio_cancel">Annulla</string>
+    <string name="radio_freq_enter">Frequenza</string>
+    <string name="radio_freq_invalid">Frequenza non valida</string>
+    <string name="radio_pty">PTY</string>
+    <string name="radio_pty_title">Tipo di programma</string>
+    <string name="radio_pty_list">Nessuno|Notizie|Attualità|Informazione|Sport|Educazione|Teatro|Cultura|Scienza|Vari|Musica pop|Musica rock|Easy listening|Classica leggera|Classica|Altra musica|Meteo|Economia|Bambini|Sociale|Religione|Chiamate in diretta|Viaggi|Tempo libero|Jazz|Country|Musica nazionale|Oldies|Folk|Documentari|Test allarme|Allarme</string>
+    <string name="radio_traffic">Informazioni sul traffico</string>
+    <string name="radio_traffic_cancel">Chiudi</string>
+
+    <string name="phone_call_last">Ultimo numero</string>
+    <string name="phone_call_last_none">Nessun numero chiamato di recente</string>
+    <string name="phone_filter_all">Tutte</string>
+    <string name="phone_filter_missed">Perse</string>
+    <string name="phone_sync_failed">Sincronizzazione non riuscita: controlla il telefono collegato e riprova</string>
+    <string name="phone_in_call_open">Chiamata in corso: apri</string>
+
+    <string name="call_incoming">Chiamata in arrivo</string>
+    <string name="call_dialing">Chiamata in corso…</string>
+    <string name="call_active">In chiamata</string>
+    <string name="call_hold">In attesa</string>
+    <string name="call_waiting">Seconda chiamata</string>
+    <string name="call_conference">Conferenza</string>
+    <string name="call_unknown">Numero sconosciuto</string>
+    <string name="call_answer">Rispondi</string>
+    <string name="call_reject">Rifiuta</string>
+    <string name="call_end">Chiudi</string>
+    <string name="call_mute">Muto</string>
+    <string name="call_keypad">Tastierino</string>
+    <string name="call_audio_car">Audio auto</string>
+    <string name="call_audio_phone">Audio telefono</string>
+    <string name="call_swap">Scambia</string>
+    <string name="call_merge">Unisci</string>
+    <string name="call_hold_toggle">Attesa</string>
+    <string name="call_hide_pad">Nascondi</string>
+</resources>

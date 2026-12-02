@@ -160,25 +160,31 @@ private fun RecentRow(e: CallEntry, accent: Color, onCall: () -> Unit) {
 @Composable
 private fun Keypad(number: String, accent: Color, onChange: (String) -> Unit, onCall: () -> Unit) {
     val keys = listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ", "*" to "", "0" to "+", "#" to "")
-    Row(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.weight(1.25f).fillMaxHeight(), Arrangement.spacedBy(10.dp)) {
-            keys.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(10.dp)) {
-                    row.forEach { (k, sub) ->
-                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Surface2).clickable { onChange(number + k) }, Arrangement.Center, Alignment.CenterHorizontally) {
-                            Txt(k, 30, TextHi, bold = true)
-                            if (sub.isNotEmpty()) Txt(sub, 11, TextLo)
+    // number on top, the pad takes whatever height is left and the call button sits beside it
+    Column(Modifier.fillMaxSize(), Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp))
+            Box(Modifier.weight(1f), Alignment.Center) {
+                Txt(number.ifEmpty { str(R.string.phone_number) }, if (number.length > 14) 30 else 40, if (number.isEmpty()) TextLo else TextHi, bold = number.isNotEmpty(), align = TextAlign.Center)
+            }
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).clickable(enabled = number.isNotEmpty()) { onChange(number.dropLast(1)) }, Alignment.Center) {
+                if (number.isNotEmpty()) Glyph(G.BACKSPACE, TextHi, 34.dp)
+            }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
+                keys.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (k, sub) ->
+                            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { onChange(number + k) }, Arrangement.Center, Alignment.CenterHorizontally) {
+                                Txt(k, 28, TextHi, bold = true)
+                                if (sub.isNotEmpty()) Txt(sub, 11, TextLo)
+                            }
                         }
                     }
                 }
             }
-        }
-        Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-            Row(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(18.dp)).background(Surface2).padding(start = 22.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Txt(number.ifEmpty { str(R.string.phone_number) }, if (number.length > 12) 26 else 34, if (number.isEmpty()) TextLo else TextHi, bold = number.isNotEmpty()) }
-                Box(Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).clickable { onChange(number.dropLast(1)) }, Alignment.Center) { Glyph(G.BACKSPACE, TextHi, 34.dp) }
-            }
-            Box(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(18.dp)).background(accent).clickable(onClick = onCall), Alignment.Center) {
+            Box(Modifier.width(150.dp).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(accent).clickable(onClick = onCall), Alignment.Center) {
                 Glyph(G.PHONE, onAccent(accent), 56.dp)
             }
         }

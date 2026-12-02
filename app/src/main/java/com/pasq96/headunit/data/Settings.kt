@@ -236,4 +236,7 @@ private inline fun <reified E : Enum<E>> String?.toEnum(default: E): E =
     enumValues<E>().firstOrNull { it.name == this } ?: default
 
 /** Phone-projection apps (Android Auto, CarPlay, Link) draw their own bottom bar. */
-val DOCK_HIDE_DEFAULT = setOf("com.imotor.phoneconnect", "com.google.android.projection.gearhead")
+val DOCK_HIDE_DEFAULT = setOf(
+    "com.imotor.phoneconnect", "com.google.android.projection.gearhead",
+    "com.carletter.car", "com.ucarhu.carlink", "com.imotor.hicar",   // vendor mirroring apps (CarPlay / Android Auto / HiCar / CarLife)
+)

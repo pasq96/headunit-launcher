@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="grant_dump">Diagnostica di sistema (DUMP)</string>
+</resources>

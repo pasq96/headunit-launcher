@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import com.pasq96.headunit.R
@@ -63,6 +64,8 @@ internal fun EqualizerScreen(vm: LauncherHub, accent: Color) {
     var sub by remember { mutableStateOf(fx.sub()) }
     val subOk = remember { fx.subSupported() }
     var edited by remember { mutableStateOf(0L) }
+    var genre by remember { mutableStateOf<EqPreset?>(null) }
+    var genreOpen by remember { mutableStateOf(false) }
 
     fun load(s: Int, v: IntArray?) { style = s; if (v != null) { vals.clear(); vals.addAll(v.toList()) } }
 
@@ -80,7 +83,7 @@ internal fun EqualizerScreen(vm: LauncherHub, accent: Color) {
 
     val setBand = { i: Int, v: Int ->
         if (i in vals.indices && vals[i] != v) {
-            vals[i] = v; style = AudioFx.CUSTOM; edited = System.currentTimeMillis()
+            vals[i] = v; style = AudioFx.CUSTOM; genre = null; edited = System.currentTimeMillis()
             fx.setValues(AudioFx.CUSTOM, vals.toIntArray())
         }
     }
@@ -97,19 +100,29 @@ internal fun EqualizerScreen(vm: LauncherHub, accent: Color) {
         if (info == null) {
             Box(Modifier.fillMaxSize(), Alignment.Center) { Txt(str(R.string.eq_unavailable), 18, TextLo, align = TextAlign.Center) }
         } else if (tab == 0) {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                // own presets: shaped from the band frequencies, written as the custom curve
-                EqPreset.entries.forEach { pr ->
-                    Chip(str(pr.label), false, accent) {
-                        val v = IntArray(info.hzs.size) { i -> pr.gain(parseHz(info.hzs[i])).roundToInt().coerceIn(info.min, info.max) }
-                        fx.setValues(AudioFx.CUSTOM, v); load(AudioFx.CUSTOM, v)
+            // genre selector: one button, the list opens over the sliders (a scrolling chip row measures to zero width here)
+            Box(Modifier.fillMaxWidth().padding(top = 12.dp).zIndex(1f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Chip(str(R.string.eq_genre) + ": " + str(genre?.label ?: R.string.eq_custom), genreOpen, accent, icon = if (genreOpen) G.UP else G.DOWN) { genreOpen = !genreOpen }
+                    Chip(str(R.string.eq_reset), false, accent, icon = G.REFRESH) { genre = EqPreset.FLAT; fx.reset()?.let { load(AudioFx.FLAT, it) } }
+                }
+                if (genreOpen) Column(
+                    Modifier.padding(top = 54.dp).clip(RoundedCornerShape(18.dp)).background(Surface2).padding(12.dp),
+                    Arrangement.spacedBy(8.dp),
+                ) {
+                    EqPreset.entries.chunked(5).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                            row.forEach { pr ->
+                                Box(Modifier.weight(1f)) {
+                                    Chip(str(pr.label), genre == pr, accent) {
+                                        val v = IntArray(info.hzs.size) { i -> pr.gain(parseHz(info.hzs[i])).roundToInt().coerceIn(info.min, info.max) }
+                                        fx.setValues(AudioFx.CUSTOM, v); load(AudioFx.CUSTOM, v); genre = pr; genreOpen = false
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                info.styles.forEachIndexed { i, s ->
-                    val t = info.titles.getOrElse(i) { "" }
-                    if (t.isNotBlank() && !t.startsWith("EQ ")) Chip(t, s == style, accent) { load(s, fx.select(s)) }
-                }
-                Chip(str(R.string.eq_reset), false, accent, icon = G.REFRESH) { fx.reset()?.let { load(AudioFx.FLAT, it) } }
             }
             Bands(info.hzs, vals, info.min, info.max, accent, setBand)
         } else {
@@ -236,14 +249,15 @@ private fun parseHz(t: String): Float {
 /** Gain in dB for a band centre; smooth shapes over log-frequency so they fit any band layout. */
 private enum class EqPreset(val label: Int, val gain: (Float) -> Float) {
     FLAT(R.string.eq_p_flat, { 0f }),
-    BASS(R.string.eq_p_bass, { f -> 10f * ramp(f, 250f, 60f) }),
-    TREBLE(R.string.eq_p_treble, { f -> 9f * ramp(f, 2000f, 6000f) }),
-    ROCK(R.string.eq_p_rock, { f -> 8f * ramp(f, 200f, 60f) - 4f * bump(f, 800f, 1.2f) + 7f * ramp(f, 3000f, 8000f) }),
     POP(R.string.eq_p_pop, { f -> 4f * ramp(f, 150f, 50f) + 5f * bump(f, 1500f, 1.3f) + 3f * ramp(f, 4000f, 9000f) - 2f * bump(f, 120f, 0.5f) }),
-    VOICE(R.string.eq_p_voice, { f -> -6f * ramp(f, 200f, 60f) + 8f * bump(f, 2000f, 1.1f) - 3f * ramp(f, 8000f, 14000f) }),
+    ROCK(R.string.eq_p_rock, { f -> 8f * ramp(f, 200f, 60f) - 4f * bump(f, 800f, 1.2f) + 7f * ramp(f, 3000f, 8000f) }),
+    DANCE(R.string.eq_p_dance, { f -> 8f * bump(f, 70f, 1.2f) + 2f * ramp(f, 150f, 50f) - 2f * bump(f, 500f, 1.2f) + 4f * ramp(f, 4000f, 10000f) }),
+    HOUSE(R.string.eq_p_house, { f -> 8f * bump(f, 60f, 1f) - 3f * bump(f, 300f, 1.3f) + 2f * bump(f, 2500f, 1.2f) + 5f * ramp(f, 6000f, 13000f) }),
     ELECTRONIC(R.string.eq_p_electronic, { f -> 7f * ramp(f, 140f, 45f) - 3f * bump(f, 600f, 1.3f) + 2f * bump(f, 3500f, 1f) + 6f * ramp(f, 5000f, 12000f) }),
     TECHNO(R.string.eq_p_techno, { f -> 9f * bump(f, 55f, 1.1f) + 3f * ramp(f, 120f, 40f) - 4f * bump(f, 350f, 1.2f) + 2f * bump(f, 3000f, 1f) + 5f * ramp(f, 6000f, 14000f) }),
-    JAZZ(R.string.eq_p_jazz, { f -> 4f * ramp(f, 150f, 60f) + 2f * bump(f, 1000f, 1.5f) + 3f * ramp(f, 5000f, 10000f) }),
+    TRANCE(R.string.eq_p_trance, { f -> 6f * bump(f, 65f, 1.1f) - 2f * bump(f, 400f, 1.2f) + 4f * bump(f, 2500f, 1.3f) + 6f * ramp(f, 6000f, 13000f) }),
+    HIPHOP(R.string.eq_p_hiphop, { f -> 9f * ramp(f, 150f, 45f) - 2f * bump(f, 400f, 1.2f) + 2f * bump(f, 2000f, 1.2f) + 2f * ramp(f, 6000f, 12000f) }),
+    BASS(R.string.eq_p_bass, { f -> 10f * ramp(f, 250f, 60f) }),
 }
 
 /** 1 below [full], 0 above [zero] when full > zero (and mirrored), smooth in log-frequency. */

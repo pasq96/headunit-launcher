@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="radio_favorites">Favorites</string>
+    <string name="radio_memories">Memories</string>
+    <string name="radio_fav_add">Add to favorites</string>
+    <string name="radio_fav_empty">No favorites yet: tap the star to add the tuned station</string>
+    <string name="radio_fav_rename">Rename</string>
+    <string name="radio_fav_name_hint">Station name</string>
+    <string name="radio_ok">OK</string>
+    <string name="radio_cancel">Cancel</string>
+    <string name="radio_freq_enter">Frequency</string>
+    <string name="radio_freq_invalid">Invalid frequency</string>
+    <string name="radio_pty">PTY</string>
+    <string name="radio_pty_title">Programme type</string>
+    <string name="radio_pty_list">None|News|Current affairs|Information|Sport|Education|Drama|Culture|Science|Varied|Pop music|Rock music|Easy listening|Light classical|Serious classical|Other music|Weather|Finance|Children\'s|Social affairs|Religion|Phone-in|Travel|Leisure|Jazz|Country|National music|Oldies|Folk|Documentary|Alarm test|Alarm</string>
+    <string name="radio_traffic">Traffic announcement</string>
+    <string name="radio_traffic_cancel">Dismiss</string>
+
+    <string name="phone_call_last">Last number</string>
+    <string name="phone_call_last_none">No recently dialled number</string>
+    <string name="phone_filter_all">All</string>
+    <string name="phone_filter_missed">Missed</string>
+    <string name="phone_sync_failed">Sync failed: check the connected phone and try again</string>
+    <string name="phone_set_default">Set as phone app</string>
+    <string name="phone_in_call_open">Call in progress: open</string>
+
+    <string name="call_incoming">Incoming call</string>
+    <string name="call_dialing">Calling…</string>
+    <string name="call_active">In call</string>
+    <string name="call_hold">On hold</string>
+    <string name="call_waiting">Second call</string>
+    <string name="call_conference">Conference</string>
+    <string name="call_unknown">Unknown number</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_reject">Decline</string>
+    <string name="call_end">End</string>
+    <string name="call_mute">Mute</string>
+    <string name="call_keypad">Keypad</string>
+    <string name="call_audio_car">Car audio</string>
+    <string name="call_audio_phone">Phone audio</string>
+    <string name="call_swap">Swap</string>
+    <string name="call_merge">Merge</string>
+    <string name="call_hold_toggle">Hold</string>
+    <string name="call_hide_pad">Hide</string>
+</resources>

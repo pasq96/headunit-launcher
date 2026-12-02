@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import androidx.core.content.ContextCompat
 import android.os.SystemClock
 import com.pasq96.headunit.embed.Embedder
@@ -24,32 +27,57 @@ import kotlinx.coroutines.launch
  * Bridge to the stock iMotor radio (com.imotor.fmam). The app publishes no state broadcasts: the tuned frequency is read
  * from the system log line `VehicleHelperService: setRadioInfo:<n>` (needs READ_LOGS, granted over adb) and commands are
  * the platform RadioManager (reflection, see FrameworkRadio) with the RadioService actions as fallback.
+ *
+ * Still delegated to the stock app (com.imotor.fmam, RadioService) and NOT replicated here:
+ *  - audio: RadioPlayer (silent AudioTrack keeping the stream open), audio focus, IMAudioManager.updateAudioChannel(RADIO);
+ *  - MediaSession "fmam_mediaButton" + MEDIA_BUTTON receiver (steering wheel, long press = scan, vendor keys 318/319/330/331);
+ *  - TaService window and focus "com.imotor.fmam.rds" (here only the TA flag is shown and can be dismissed);
+ *  - broadcasts MEDIA_INFO / MEDIA_PLAY_STATE / MEDIA_APP_EXIT consumed by the DSP and the cluster;
+ *  - voice commands (com.imotor.radio.data), AS (auto store) vs PS (preview scan), writing to the MCU station memory.
+ * With fmam disabled only the reflection path on RadioManager stays alive, without focus or session.
  */
 class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     private val ctx = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val _state = MutableStateFlow(RadioState())
+    private val prefs by lazy { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
+    private val fm3 = File("/system/app/FMAM/FM123").exists()
+    private val _state = MutableStateFlow(RadioState(bands = initialBands()))
     override val state: StateFlow<RadioState> = _state.asStateFlow()
+    private val _favs = MutableStateFlow(loadFavs())
+    override val favorites: StateFlow<List<RadioFavorite>> = _favs.asStateFlow()
     private val fw = FrameworkRadio(ctx)
     override val canTune = true
     private var logJob: Job? = null
     private var pollJob: Job? = null
     private var watchdog: Job? = null
-    @Volatile private var proc: Process? = null
+    private val procLock = Any()
+    private var proc: Process? = null          // guarded by procLock
+    private var running = false                // guarded by procLock: false = stop() won the race, never keep a new logcat
     @Volatile private var lastSeen = 0L
+    @Volatile private var taSince = 0L
+    private var savedKhz = 0
+    private var mediaLogged = false
 
     /** The stock RadioService broadcasts this on every station/RDS change (RadioUtil.sendMediaInfo): no READ_LOGS needed. */
     private val mediaRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { runCatching { media(i) } }
     }
 
+    /** TaService trigger (imotor.intent.action.TA_CHANGED, extra "ta") and the emergency TA_START broadcast. */
+    private val taRx = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val on = i.action == ACTION_TA_START || i.getBooleanExtra("ta", false) || i.getIntExtra("ta", 0) != 0
+            if (on) taSince = SystemClock.elapsedRealtime()
+            _state.update { it.copy(taActive = on) }
+        }
+    }
+
     private fun media(i: Intent) {
         val e = i.extras ?: return
-        Log.i(TAG, "MEDIA_UPDATE " + e.keySet().joinToString { "$it=${e.get(it)}" })
-        val num = Regex("\\d+(\\.\\d+)?")
+        if (!mediaLogged) { mediaLogged = true; Log.i(TAG, "MEDIA_UPDATE keys " + e.keySet().joinToString()) }
         val raw = listOf("Media_Title", "Media_Artist", "Media_Album").firstNotNullOfOrNull { k ->
             val v = e.getString(k)?.trim().orEmpty()
-            val d = num.find(v)?.value?.toDoubleOrNull() ?: return@firstNotNullOfOrNull null
+            val d = RE_NUM.find(v)?.value?.toDoubleOrNull() ?: return@firstNotNullOfOrNull null
             when {
                 v.contains('.') && d in 64.0..110.0 -> Math.round(d * 100).toInt()   // "97.45" MHz -> 9745
                 d in 6_500.0..10_800.0 || d in 530.0..1_710.0 -> d.toInt()           // raw FM (10 kHz) / AM (kHz)
@@ -63,7 +91,12 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
 
     override fun start() {
         if (pollJob?.isActive == true) return
+        synchronized(procLock) { running = true }
         runCatching { ContextCompat.registerReceiver(ctx, mediaRx, IntentFilter("com.imotor.intent.MEDIA_UPDATE"), ContextCompat.RECEIVER_EXPORTED) }
+        runCatching {
+            val f = IntentFilter(ACTION_TA_CHANGED).apply { addAction(ACTION_TA_START) }
+            ContextCompat.registerReceiver(ctx, taRx, f, ContextCompat.RECEIVER_EXPORTED)
+        }
         pollJob = scope.launch {
             while (isActive) {
                 if (!fw.ready) runCatching { fw.connect() }
@@ -85,26 +118,32 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         watchdog = scope.launch {
             while (isActive) {
                 delay(2_000)
-                if (_state.value.live && SystemClock.elapsedRealtime() - lastSeen > LIVE_MS) _state.value = _state.value.copy(live = false)
+                val now = SystemClock.elapsedRealtime()
+                if (_state.value.live && now - lastSeen > LIVE_MS) _state.update { it.copy(live = false) }
+                // an announcement whose end broadcast was missed must not stay on screen
+                if (_state.value.taActive && now - taSince > TA_MAX_MS) _state.update { it.copy(taActive = false) }
             }
         }
     }
 
     override fun stop() {
         runCatching { ctx.unregisterReceiver(mediaRx) }
+        runCatching { ctx.unregisterReceiver(taRx) }
         pollJob?.cancel(); pollJob = null
         logJob?.cancel(); logJob = null
         watchdog?.cancel(); watchdog = null
-        proc?.destroy(); proc = null
+        synchronized(procLock) { running = false; proc?.destroy(); proc = null }
     }
 
     /** Blocks on the filtered logcat stream until the process ends (stop() destroys it). */
     private fun readLog() {
         val p = ProcessBuilder("logcat", "-T", "1", "-s", "$LOG_TAG:D", "RadioControlProxy:D", "RadioControl:I").redirectErrorStream(true).start()
-        proc = p
+        // stop() may have run between start() and here: it would never see this process, so check under the same lock
+        val keep = synchronized(procLock) { if (running) { proc = p; true } else false }
+        if (!keep) { p.destroy(); return }
         try {
             p.inputStream.bufferedReader().useLines { lines -> for (line in lines) parse(line) }
-        } finally { p.destroy(); if (proc === p) proc = null }
+        } finally { p.destroy(); synchronized(procLock) { if (proc === p) proc = null } }
     }
 
     private fun parse(line: String) {
@@ -141,9 +180,13 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val st = fw.get("getRadioStatus") ?: return
         fun flag(n: String) = call0(st, n) as? Boolean
         val ps = (call0(st, "getPsName") as? String)?.trim()
+        val tpNow = flag("getStatusTP")
+        val ptyNow = call0(st, "getPty") as? Int
+        val rdsNow = (call0(st, "getRdsSwitch") ?: fw.get("getRdsSwitch")) as? Boolean
         touch {
             copy(ta = flag("getStatusTA") ?: ta, af = flag("getStatusAF") ?: af, stereoOn = flag("getStatusST") ?: stereoOn,
-                loc = flag("getStatusFMLOC") ?: loc, stereo = flag("getStereo") ?: stereo, ps = if (ps.isNullOrEmpty()) this.ps else ps)
+                loc = flag("getStatusFMLOC") ?: loc, stereo = flag("getStereo") ?: stereo, ps = if (ps.isNullOrEmpty()) this.ps else ps,
+                tp = tpNow ?: tp, pty = ptyNow ?: pty, rds = rdsNow ?: rds)
         }
     }
 
@@ -157,7 +200,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         listAt = now
         val m = fw.manager() ?: return
         val g = m.javaClass.methods.firstOrNull { it.name == "getFreqList" && (it.parameterCount == 0 || (it.parameterCount == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType)) } ?: return
-        val raw = runCatching { if (g.parameterCount == 0) g.invoke(m) else g.invoke(m, code(_state.value.band)) }.getOrNull() ?: return
+        val raw = runCatching { if (g.parameterCount == 0) g.invoke(m) else g.invoke(m, _state.value.band.code) }.getOrNull() ?: return
         val text = when (raw) { is IntArray -> raw.joinToString(","); is Array<*> -> raw.joinToString(","); is Collection<*> -> raw.joinToString(","); else -> raw.toString() }
         if (!listLogged) { listLogged = true; Log.i(TAG, "getFreqList -> $text") }
         presets(Regex("\\d+").findAll(text).joinToString(",") { it.value })
@@ -167,7 +210,20 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     private fun call0(o: Any, name: String): Any? =
         runCatching { getters.getOrPut("${o.javaClass.name}#$name") { o.javaClass.getMethod(name) }?.invoke(o) }.getOrNull()
 
-    private fun bandOf(i: Int) { touch { copy(band = when (i) { 1 -> Band.FM1; 2 -> Band.FM2; else -> band }) } }
+    private fun initialBands(): List<Band> = buildList {
+        add(Band.FM1); add(Band.FM2)
+        if (fm3) add(Band.FM3)
+        add(Band.AM)
+        if (prefs.getBoolean("am2", false)) add(Band.AM2)
+    }
+
+    /** Maps a firmware band code; FM3 (code 0, also the "unset" value) only counts on units with the 3-band FM layout, AM2 once seen. */
+    private fun bandOf(i: Int) {
+        val b = Band.entries.firstOrNull { it.code == i } ?: return
+        if (b == Band.FM3 && !fm3) return
+        if (b == Band.AM2 && !prefs.getBoolean("am2", false)) prefs.edit().putBoolean("am2", true).apply()
+        touch { copy(band = b, bands = if (b in bands) bands else (bands + b).sortedBy { it.ordinal }) }
+    }
 
     /** The radio's own station memory, FM only (tens of kHz); the factory default list is ignored while it is all band edges. */
     private fun presets(csv: String) {
@@ -175,26 +231,25 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         if (l.isNotEmpty()) touch { copy(stockPresets = l) }
     }
 
-    private val prefs by lazy { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
-
     private fun touch(f: RadioState.() -> RadioState) { lastSeen = SystemClock.elapsedRealtime(); _state.update { it.f().copy(connected = true, live = true) } }
 
     /** FM comes as tens of kHz (9540 = 95.40 MHz), AM as kHz. */
     private fun apply(raw: Int) {
         val fm = raw in 6_500..10_800
         if (_state.value.scanning && (if (fm) raw * 10 else raw) != _state.value.freqKhz) scanLastChange = SystemClock.elapsedRealtime()
+        val khz = if (fm) raw * 10 else raw
+        // persisted outside the state update: its lambda can be re-run by the CAS loop
+        if (khz > 0 && khz != savedKhz) { savedKhz = khz; prefs.edit().putInt("last_khz", khz).apply() }
         touch {
             // a new station invalidates the old RDS name until the next report
-            val khz = if (fm) raw * 10 else raw
-            if (khz > 0) prefs.edit().putInt("last_khz", khz).apply()
-            copy(freqKhz = khz, ps = if (khz != freqKhz) null else ps, rt = if (khz != freqKhz) null else rt, band = if (!fm) Band.AM else if (band == Band.AM) Band.FM1 else band)
+            copy(freqKhz = khz, ps = if (khz != freqKhz) null else ps, rt = if (khz != freqKhz) null else rt,
+                band = if (!fm) (if (band.am) band else Band.AM) else if (band.am) Band.FM1 else band)
         }
     }
 
     // ---- commands: the firmware RadioManager, the same calls the stock app makes ----
 
     private fun run(block: () -> Unit) { scope.launch { runCatching { if (!fw.ready) fw.connect(); block() } } }
-    private fun code(b: Band) = when (b) { Band.FM1 -> 1; Band.FM2 -> 2; Band.AM -> 3 }
 
     /**
      * Same entry point the stock UI/steering-wheel path uses: RadioService (exported, runs inside fmam next to its own
@@ -224,15 +279,22 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
 
     /** FM goes out in tens of kHz (9745 = 97.45 MHz), AM in kHz; index -1 = not a memory slot. */
     override fun setFrequency(khz: Int) = run {
-        val b = _state.value.band
-        apply(if (b == Band.AM) khz else khz / 10)   // show it at once, the next poll confirms or corrects
-        fw.call("play", code(b), if (b == Band.AM) khz else khz / 10, -1)
+        val cur = _state.value.band
+        // the band follows the frequency: a typed AM value on FM (or the reverse) switches family
+        val b = if (khz < 2_000) (if (cur.am) cur else Band.AM) else if (cur.am) Band.FM1 else cur
+        val raw = if (b.am) khz else khz / 10
+        apply(raw)   // show it at once, the next poll confirms or corrects
+        fw.call("play", b.code, raw, -1)
     }
 
-    override fun setBand(band: Band) = run { fw.call("switchWaveband", code(band)) }
+    override fun setBand(band: Band) = run { fw.call("switchWaveband", band.code) }
     override fun toggleBand() { scope.launch {
         val ok = runCatching { ctx.startForegroundService(Intent(ACTION_SWITCH_BAND).setClassName(PKG, SERVICE)) }.isSuccess
-        if (!ok) runCatching { if (!fw.ready) fw.connect(); fw.call("switchWaveband", code(Band.entries[(_state.value.band.ordinal + 1) % Band.entries.size])) }
+        if (!ok) runCatching {
+            if (!fw.ready) fw.connect()
+            val st = _state.value
+            fw.call("switchWaveband", st.bands[(st.bands.indexOf(st.band) + 1) % st.bands.size].code)
+        }
     } }
     /** Radio off = the firmware's setRadioMode(0) (its audio player stops, same as releaseMode); on = mode 1 and the last station again. */
     override fun toggleMute() = run {
@@ -243,7 +305,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         } else {
             touch { copy(muted = false) }
             fw.call("setRadioMode", 1)
-            if (st.freqKhz > 0) fw.call("play", code(st.band), if (st.band == Band.AM) st.freqKhz else st.freqKhz / 10, -1)
+            if (st.freqKhz > 0) fw.call("play", st.band.code, if (st.band.am) st.freqKhz else st.freqKhz / 10, -1)
         }
     }
     override fun resume() = run {
@@ -252,14 +314,50 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         fw.call("setRadioMode", 1)
         // frequency unknown after boot: retune a known one so the display and seek/step start from a real station
         val khz = st.freqKhz.takeIf { it > 0 } ?: prefs.getInt("last_khz", 0).takeIf { it > 0 } ?: st.stockPresets.firstOrNull() ?: 87_500
-        val band = if (khz < 2_000) Band.AM else st.band
-        apply(if (band == Band.AM) khz else khz / 10)
-        fw.call("play", code(band), if (band == Band.AM) khz else khz / 10, -1)
+        val band = if (khz < 2_000) (if (st.band.am) st.band else Band.AM) else if (st.band.am) Band.FM1 else st.band
+        val raw = if (band.am) khz else khz / 10
+        apply(raw)
+        fw.call("play", band.code, raw, -1)
     }
     override fun toggleAf() = run { fw.call("switchAf") }
     override fun toggleTa() = run { fw.call("switchTa") }
     override fun toggleStereo() = run { fw.call("switchStereo") }
     override fun toggleLoc() = run { fw.call("toggleLOC") }
+    /** RDS on/off: method names not confirmed on the unit, both spellings are tried. */
+    override fun toggleRds() = run {
+        val on = !_state.value.rds
+        touch { copy(rds = on) }
+        if (!fw.call("switchRds")) fw.call("setRdsSwitch", on)
+    }
+    /** PTY filter for seek/scan, same call the stock RdsDialog makes on a list pick. */
+    override fun setPty(code: Int) = run { fw.call("switchPty", code) }
+    override fun cancelTa() = run {
+        _state.update { it.copy(taActive = false) }
+        if (!fw.call("cancelTa")) fw.call("switchTa")
+    }
+
+    // ---- favorites: kept here, independent from the MCU memory ----
+
+    override fun toggleFavorite(khz: Int) {
+        if (khz <= 0) return
+        val l = _favs.value
+        saveFavs(if (l.any { it.khz == khz }) l.filter { it.khz != khz } else l + RadioFavorite(khz, ""))
+    }
+
+    override fun renameFavorite(khz: Int, name: String) =
+        saveFavs(_favs.value.map { if (it.khz == khz) it.copy(name = name.trim()) else it })
+
+    private fun loadFavs(): List<RadioFavorite> = runCatching {
+        val a = JSONArray(prefs.getString("favs", "[]"))
+        List(a.length()) { i -> a.getJSONObject(i).let { RadioFavorite(it.getInt("f"), it.optString("n", "")) } }
+    }.getOrDefault(emptyList())
+
+    private fun saveFavs(l: List<RadioFavorite>) {
+        _favs.value = l
+        val a = JSONArray()
+        l.forEach { a.put(JSONObject().put("f", it.khz).put("n", it.name)) }
+        prefs.edit().putString("favs", a.toString()).apply()
+    }
     override fun autoScan() {
         scanSince = SystemClock.elapsedRealtime(); scanLastChange = scanSince
         touch { copy(scanning = true) }   // shown at once; the log or the idle check below ends it
@@ -285,6 +383,9 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         const val ACTION_MEDIA_BUTTON = "com.imotor.fmam.ACTION_MEDIA_BUTTON"
         const val ACTION_SWITCH_BAND = "com.imotor.radio.ACTION_SWITCH_BAND"
         const val TAG = "HURadio"
+        const val ACTION_TA_CHANGED = "imotor.intent.action.TA_CHANGED"
+        const val ACTION_TA_START = "android.intent.action.TA_START"
+        const val TA_MAX_MS = 120_000L
         const val LOG_TAG = "VehicleHelperService"
         const val LIVE_MS = 4_000L
         const val POLL_MS = 700L
@@ -292,6 +393,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         const val SCAN_IDLE_MS = 4_000L
         const val IDLE_POLL_MS = 3_000L
         const val LIST_MS = 4_000L
+        val RE_NUM = Regex("\\d+(\\.\\d+)?")
         val RE_STATION = Regex("RadioControl: +---> onStationChanged: StationInfo \\{freq=(\\d+), band=(\\d)")
         val RE_WORK = Regex("WorkInfo \\{workMode=\\d+, seekType=\\d+, seekStatus=(\\d)")
         val RE_LIST = Regex("FM list: \\[([^\\]]*)\\]")

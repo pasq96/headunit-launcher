@@ -41,7 +41,7 @@ object InternalAdb {
     private const val CLSE = 0x45534c43
     private const val WRTE = 0x45545257
     private const val VERSION = 0x01000000
-    private const val MAX_DATA = 4096
+    private const val MAX_DATA = 64 * 1024
     private const val MAX_RECV = 1 shl 20 // adbd may negotiate larger payloads than we advertise
     private val LE = ByteOrder.LITTLE_ENDIAN
     // DER DigestInfo prefix for SHA-1: adbd treats the 20-byte token as an already computed digest
@@ -77,7 +77,7 @@ object InternalAdb {
         fun exec(cmd: String): ByteArray {
             val local = nextId++
             send(out, OPEN, local, 0, "exec:$cmd\u0000".toByteArray())
-            sock.soTimeout = 20_000
+            sock.soTimeout = 8_000
             val bo = java.io.ByteArrayOutputStream()
             while (true) {
                 val m = recv(inp)

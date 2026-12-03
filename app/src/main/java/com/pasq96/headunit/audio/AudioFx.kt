@@ -57,6 +57,7 @@ class AudioFx(ctx: Context) {
                     v is String && v == "android" -> f.set(o, app.packageName)
                     v is Context && v.packageName != app.packageName -> f.set(o, app)
                     depth == 0 && v != null && !f.type.isPrimitive && v.javaClass.name.startsWith("com.imotor") -> fixIdentity(v, 1)
+                    else -> Unit
                 }
             }
             c = c.superclass

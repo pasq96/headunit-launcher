@@ -16,7 +16,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -342,5 +341,5 @@ private fun ramp(f: Float, from: Float, to: Float): Float {
 /** Bell around [centre] with a width in octaves. */
 private fun bump(f: Float, centre: Float, octaves: Float): Float {
     val d = (kotlin.math.log10(f.coerceAtLeast(1f)) - kotlin.math.log10(centre)) / (octaves * 0.30103f)
-    return kotlin.math.exp(-d * d).toFloat()
+    return kotlin.math.exp(-d * d)
 }

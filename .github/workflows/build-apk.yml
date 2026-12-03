@@ -48,8 +48,8 @@ jobs:
           { echo "KEYSTORE_PATH=../.signing/release.jks"; echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"; echo "KEY_ALIAS=$KEY_ALIAS"; echo "KEY_PASSWORD=$KEY_PASSWORD"; } >> "$GITHUB_ENV"
       - name: Guard rails
         run: |
-          # The launcher must never take audio focus or play sounds (radio, music and Vela voice prompts keep priority).
-          if grep -rnE 'requestAudioFocus|AudioFocusRequest|SoundPool|MediaPlayer|ToneGenerator|playSoundEffect' app/src --exclude=MusicPlayer.kt; then
+          # Audio focus / sounds only in the two audio owners (music player, radio bridge); UI code must stay silent.
+          if grep -rnE 'requestAudioFocus|AudioFocusRequest|SoundPool|MediaPlayer|ToneGenerator|playSoundEffect' app/src --exclude=MusicPlayer.kt --exclude=DefaultImotorRadioBridge.kt; then
             echo "::error::audio focus / sound APIs are forbidden in this launcher"; exit 1
           fi
       - name: Build

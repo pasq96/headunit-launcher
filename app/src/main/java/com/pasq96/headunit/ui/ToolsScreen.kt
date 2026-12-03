@@ -155,7 +155,7 @@ private fun Metric(
 ) = Card {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Labeled(title, icon, TextLo)
-        Txt(value, T.title, valueColor)
+        Txt(value, T.headline, valueColor)
     }
     if (bar != null) Bar(bar, accent, Modifier.padding(top = Sp.s))
     Spark(data, accent, Modifier.fillMaxWidth().padding(top = Sp.s).height(SparkH), lo, hi)

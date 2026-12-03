@@ -80,6 +80,7 @@ object T {
     val section = TextSpec(14, true)
     val value = TextSpec(20, true)
     val title = TextSpec(22, true)
+    val headline = TextSpec(26, true)
     val display = TextSpec(34, true)
 }
 

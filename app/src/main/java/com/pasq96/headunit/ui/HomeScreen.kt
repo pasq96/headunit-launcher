@@ -168,7 +168,7 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
                     onEnd = { dragging = false; vm.set(K.ratio, drag) })
             }
         },
-        modifier = modifier.onSizeChanged { width = it.width.coerceAtLeast(1) }.padding(8.dp),
+        modifier = modifier.onSizeChanged { width = it.width.coerceAtLeast(1) }.padding(Sp.s),
     ) { ms, c ->
         val w = c.maxWidth; val h = c.maxHeight
         if (ms.size < 3) {
@@ -176,7 +176,7 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
             layout(w, h) { only?.place(0, 0) }
         } else {
             val hw = p.handleDp.dp.roundToPx()
-            val hit = maxOf(hw, 44.dp.roundToPx())
+            val hit = maxOf(hw, Sp.touch.roundToPx())
             val lw = ((w - hw) * (if (drag >= 0f) drag else p.ratio)).roundToInt()
             val a = ms[0].measure(Constraints.fixed(lw, h))
             val hd = ms[1].measure(Constraints.fixed(hit, h))
@@ -197,7 +197,7 @@ private fun Handle(accent: Color, onStart: () -> Unit, onDrag: (Float) -> Unit, 
             detectHorizontalDragGestures(onDragStart = { start() }, onDragEnd = { end() }, onDragCancel = { end() }) { c, dx -> c.consume(); drag(dx) }
         },
         Alignment.Center,
-    ) { Box(Modifier.width(6.dp).height(72.dp).clip(RoundedCornerShape(3.dp)).background(accent)) }
+    ) { Box(Modifier.size(HandleBarW, HandleBarH).clip(CircleShape).background(accent)) }
 }
 
 /** Placeholder window for an app shown through the Embedder (the real app is drawn above it by the system). */
@@ -211,26 +211,26 @@ private fun AppPanel(title: String, kind: PickerKind, pkg: String?, vm: Launcher
     val shot = pkg?.let { shots[it] }
     val embed = p.embedWindows && Embedder.canEmbed(ctx)
     Box(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Surface)
+        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface)
             .clickable { if (pkg == null) vm.picker = kind else Embedder.launch(ctx, pkg, if (embed) rect() else null) },
         Alignment.Center,
     ) {
         if (shot != null) {
             Image(shot, label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(RoundedCornerShape(10.dp)).background(Bg.copy(alpha = 0.72f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Txt(label ?: title, 15, TextHi, bold = true)
+            Box(Modifier.align(Alignment.BottomStart).padding(Sp.m).clip(RoundedCornerShape(Rad.s)).background(Bg.copy(alpha = 0.72f)).padding(horizontal = Sp.m, vertical = Sp.xs)) {
+                Txt(label ?: title, T.bodyStrong)
             }
         } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Txt(title, 22, bold = true)
+            Txt(title, T.title)
             Txt(
                 when {
                     pkg == null -> str(R.string.panel_pick_app)
                     !embed -> str(R.string.panel_open_fullscreen, label ?: pkg)
                     else -> str(R.string.panel_reopen, label ?: pkg)
                 },
-                15, TextLo, modifier = Modifier.padding(24.dp), maxLines = 3, align = TextAlign.Center,
+                T.body, TextLo, Modifier.padding(Sp.xl), maxLines = 3, align = TextAlign.Center,
             )
-            if (pkg != null) Box(Modifier.size(width = 56.dp, height = 4.dp).background(accent))
+            if (pkg != null) Box(Modifier.size(Sp.touch, Sp.xs).background(accent))
         }
     }
 }
@@ -242,8 +242,8 @@ internal fun ShieldTile(hub: LauncherHub, pkg: String) = HeadUnitTheme(hub) {
     val apps by hub.apps.collectAsStateWithLifecycle()
     val label = apps.firstOrNull { it.pkg == pkg }?.label ?: pkg
     Column(Modifier.fillMaxSize().clickable { Embedder.launch(ctx, pkg, null) }) {
-        Box(Modifier.fillMaxWidth().height(36.dp).background(Surface).padding(horizontal = 16.dp), Alignment.CenterStart) {
-            Txt(label, 15, TextHi, bold = true)
+        Box(Modifier.fillMaxWidth().height(TitleBarH).background(Surface).padding(horizontal = Sp.l), Alignment.CenterStart) {
+            Txt(label, T.bodyStrong)
         }
     }
 }
@@ -257,14 +257,14 @@ private fun MediaSwitch(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modi
     val r by vm.radio.state.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = if (r.live) 1 else 0) { 2 }
     LaunchedEffect(r.live) { pager.animateScrollToPage(if (r.live) 1 else 0) }
-    Column(modifier, Arrangement.spacedBy(6.dp)) {
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 8.dp) { page ->
+    Column(modifier, Arrangement.spacedBy(Sp.s)) {
+        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = Sp.s) { page ->
             if (page == 0) MediaCard(vm, p, accent, Modifier.fillMaxSize()) else RadioPanel(vm, accent, Modifier.fillMaxSize())
         }
         Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
             repeat(2) { i ->
                 val on = pager.currentPage == i
-                Box(Modifier.padding(4.dp).size(if (on) 10.dp else 8.dp).clip(CircleShape).background(if (on) accent else Surface2))
+                Box(Modifier.padding(Sp.xs).size(if (on) Sp.m else Sp.s).clip(CircleShape).background(if (on) accent else Surface2))
             }
         }
     }
@@ -275,23 +275,23 @@ private fun MediaCard(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifi
     val ctx = LocalContext.current
     val np by vm.media.state.collectAsStateWithLifecycle()
     Column(
-        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable { (np.pkg ?: p.mediaPkg)?.let { Embedder.launch(ctx, it) } }.padding(16.dp),
+        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable { (np.pkg ?: p.mediaPkg)?.let { Embedder.launch(ctx, it) } }.padding(Sp.l),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         if (!np.hasAccess) {
-            Txt(str(R.string.media_need_access), 16, TextLo, align = TextAlign.Center, maxLines = 3)
+            Txt(str(R.string.media_need_access), T.body, TextLo, align = TextAlign.Center, maxLines = 3)
             Button(str(R.string.media_enable), accent, { openNotificationAccess(ctx) }, Modifier.padding(top = Sp.m))
             return@Column
         }
-        Box(Modifier.size(160.dp).clip(RoundedCornerShape(Rad.s)).background(Surface2), Alignment.Center) {
+        Box(Modifier.size(ArtSize).clip(RoundedCornerShape(Rad.s)).background(Surface2), Alignment.Center) {
             np.art?.let { Image(it, null, Modifier.fillMaxSize()) }
         }
-        Txt(np.title ?: str(R.string.media_no_track), 22, bold = true, modifier = Modifier.padding(top = 12.dp), align = TextAlign.Center)
-        Txt(np.artist ?: "", 16, TextLo, align = TextAlign.Center)
-        Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            GlyphButton(G.PREV, TextHi, { vm.media.previous() }, 64.dp, 36.dp)
-            GlyphButton(if (np.playing) G.PAUSE else G.PLAY, accent, { vm.media.playPause() }, 80.dp, 48.dp)
-            GlyphButton(G.NEXT, TextHi, { vm.media.next() }, 64.dp, 36.dp)
+        Txt(np.title ?: str(R.string.media_no_track), T.title, modifier = Modifier.padding(top = Sp.m), align = TextAlign.Center)
+        Txt(np.artist ?: "", T.body, TextLo, align = TextAlign.Center)
+        Row(Modifier.padding(top = Sp.m), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+            GlyphButton(G.PREV, TextHi, { vm.media.previous() }, Sp.touch + Sp.s, Ico.l)
+            GlyphButton(if (np.playing) G.PAUSE else G.PLAY, accent, { vm.media.playPause() }, Sp.touch + Sp.xl, Ico.l + Sp.s)
+            GlyphButton(G.NEXT, TextHi, { vm.media.next() }, Sp.touch + Sp.s, Ico.l)
         }
         (np.pkg ?: p.mediaPkg)?.let { src ->
             Box(Modifier.padding(top = Sp.s).heightIn(min = Sp.touch).clickable { Embedder.launch(ctx, src) }.padding(horizontal = Sp.m), Alignment.Center) { Txt(str(R.string.media_open_source), T.caption, accent) }
@@ -308,8 +308,15 @@ internal fun DockLayer(hub: LauncherHub) = HeadUnitTheme(hub) {
     Dock(hub, p, apps, Color(p.accentArgb))
 }
 
-/** Tab left on the dock edge while the dock is hidden: a tap brings it back for a few seconds. */
+/** Swipe distance that reveals a hidden dock. */
 private const val SWIPE_PX = 36f
+
+// handle pill, hosted-app title bar covered by the shield (must match the system bar), preview art, active-app dock border
+private val HandleBarW = 6.dp
+private val HandleBarH = 72.dp
+private val TitleBarH = 36.dp
+private val ArtSize = 160.dp
+private val RoleBorder = 2.dp
 
 /** Invisible edge zone: a swipe towards the screen brings the dock back (no tab is drawn over full-screen apps). */
 @Composable
@@ -340,19 +347,19 @@ private fun Dock(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color) 
     val buttons: @Composable () -> Unit = {
         GlyphButton(when (p.panels) { Panels.BOTH -> G.SPLIT; Panels.NAV -> G.SOLO_L; Panels.MEDIA -> G.SOLO_R }, TextHi, { vm.cyclePanels() })
         GlyphButton(G.GEAR, TextHi, { vm.settings = !vm.settings; vm.drawer = false }, desc = str(R.string.settings_title))
-        GlyphButton(G.GRID, accent, { vm.drawer = !vm.drawer }, glyph = 36.dp, desc = str(R.string.drawer_title))
+        GlyphButton(G.GRID, accent, { vm.drawer = !vm.drawer }, glyph = Ico.l, desc = str(R.string.drawer_title))
     }
     if (vertical) {
-        Column(mod.padding(vertical = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
-            ClockBlock(p, vertical = true, vm)
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) { items(pinned, key = { it.pkg }) { icon(it) } }
+        Column(mod.padding(vertical = Sp.s), Arrangement.spacedBy(Sp.s), Alignment.CenterHorizontally) {
+            ClockBlock(p, vertical = true, vm, accent)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Sp.s), horizontalAlignment = Alignment.CenterHorizontally) { items(pinned, key = { it.pkg }) { icon(it) } }
             buttons()
         }
     } else {
-        Row(mod.padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { items(pinned, key = { it.pkg }) { icon(it) } }
+        Row(mod.padding(horizontal = Sp.m), Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Sp.s), verticalAlignment = Alignment.CenterVertically) { items(pinned, key = { it.pkg }) { icon(it) } }
             buttons()
-            ClockBlock(p, vertical = false, vm)
+            ClockBlock(p, vertical = false, vm, accent)
         }
     }
 }
@@ -364,16 +371,16 @@ private fun DockIcon(a: AppInfo, role: Boolean, iconDp: Int, labels: Boolean, vm
     Column(
         Modifier.clip(RoundedCornerShape(Rad.s))
             .androidxCombined(onClick = { vm.recordUse(a.pkg); Embedder.launch(ctx, a.pkg, vm.boundsFor(a.pkg)) }, onLong = { vm.menuApp = a })
-            .then(if (role) Modifier.border(2.dp, accent, RoundedCornerShape(Rad.s)) else Modifier).padding(4.dp),
+            .then(if (role) Modifier.border(RoleBorder, accent, RoundedCornerShape(Rad.s)) else Modifier).padding(Sp.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(a.icon, a.label, Modifier.size(iconDp.dp))
-        if (labels) Txt(a.label, T.caption, TextLo, modifier = Modifier.width(iconDp.dp + 8.dp), align = TextAlign.Center)
+        if (labels) Txt(a.label, T.caption, TextLo, modifier = Modifier.width(iconDp.dp + Sp.s), align = TextAlign.Center)
     }
 }
 
 @Composable
-private fun ClockBlock(p: Prefs, vertical: Boolean, vm: LauncherHub) {
+private fun ClockBlock(p: Prefs, vertical: Boolean, vm: LauncherHub, accent: Color) {
     val ctx = LocalContext.current
     val time by remember(p.clock24h) { CarTools.clock(ctx, p.clock24h) }.collectAsStateWithLifecycle("")
     // time ticks every minute, which is also when the date can change
@@ -381,24 +388,24 @@ private fun ClockBlock(p: Prefs, vertical: Boolean, vm: LauncherHub) {
     val icons: @Composable () -> Unit = {
         val l by remember { CarTools.links(ctx) }.collectAsStateWithLifecycle(Links(false, false, false))
         val off = TextLo.copy(alpha = 0.5f)
-        if (p.showWifi) Glyph(G.WIFI, if (l.wifi) Color(0xFF3DDC84) else off, 20.dp)
-        if (p.showWifi && l.hotspot) Glyph(G.HOTSPOT, Color(0xFFFFB300), 20.dp)
-        if (p.showBt) Glyph(G.BT, if (l.bluetooth) Color(0xFF2B7FFF) else off, 20.dp)
+        if (p.showWifi) Glyph(G.WIFI, if (l.wifi) Ok else off, Ico.s)
+        if (p.showWifi && l.hotspot) Glyph(G.HOTSPOT, accent, Ico.s)
+        if (p.showBt) Glyph(G.BT, if (l.bluetooth) Info else off, Ico.s)
     }
     val clock: @Composable () -> Unit = {
-        Column(Modifier.clickable { vm.clockScreen = true }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Txt(time, 26, bold = true)
+        Column(Modifier.clickable { vm.clockScreen = true }.padding(Sp.xs), horizontalAlignment = Alignment.CenterHorizontally) {
+            Txt(time, T.headline)
             if (p.showDate) Txt(date, T.caption, TextLo)
         }
     }
     if (vertical) {
-        Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(horizontal = Sp.s), horizontalAlignment = Alignment.CenterHorizontally) {
             clock()
-            if (p.showWifi || p.showBt) Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp)) { icons() }
+            if (p.showWifi || p.showBt) Row(Modifier.padding(top = Sp.xs), Arrangement.spacedBy(Sp.s)) { icons() }
         }
     } else {
-        Row(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            if (p.showWifi || p.showBt) Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) { icons() }
+        Row(Modifier.padding(horizontal = Sp.s), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+            if (p.showWifi || p.showBt) Column(verticalArrangement = Arrangement.spacedBy(Sp.xs), horizontalAlignment = Alignment.CenterHorizontally) { icons() }
             clock()
         }
     }

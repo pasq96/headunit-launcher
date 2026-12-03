@@ -10,6 +10,7 @@ import android.net.Uri
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
+import android.media.AudioManager
 import android.os.SystemClock
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import android.view.KeyEvent
@@ -19,6 +20,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.pasq96.headunit.data.Prefs
+import com.pasq96.headunit.data.SOURCE_RADIO
 import com.pasq96.headunit.embed.Embedder
 import com.pasq96.headunit.tools.CarTools
 import com.pasq96.headunit.ui.HomeScreen
@@ -111,7 +114,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        vm.closeOverlays() // HOME pressed: back to the plain split view
+        // HOME pressed: back to the plain split view. Explicit intents (DIAL / SOUND_SETTINGS / VIEW routing) come with their screen already open.
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) vm.closeOverlays()
         handleIntent(intent)
     }
 
@@ -143,17 +147,23 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    // Boot resume: navigator first (embeddable setups are placed by HomeScreen), then KEYCODE_MEDIA_PLAY.
+    // Boot resume: navigator first (embeddable setups are placed by HomeScreen), then the last audio source.
     private fun autoStart() = lifecycleScope.launch {
         val p = vm.loadedPrefs()
         if (p.autoStart) {
             delay(p.autoStartDelaySec * 1000L)
             if (!Embedder.canEmbed(this@MainActivity)) p.navPkg?.let { Embedder.launch(this@MainActivity, it) }
         }
-        if (p.autoPlay) {
-            delay(p.autoPlayDelaySec * 1000L)
-            CarTools.sendMediaPlay(this@MainActivity)
-        }
+        if (p.autoPlay) resumeAudio(p)
+    }
+
+    // Puts the last source back (radio, or the player's last track). Skipped when something already plays (the stock
+    // autoplay got there first, no double start) and while reversing; a player with nothing to resume falls back to the media key.
+    private suspend fun resumeAudio(p: Prefs) {
+        delay(p.autoPlayDelaySec * 1000L)
+        if (vm.reversing.value || getSystemService(AudioManager::class.java).isMusicActive) return
+        if (p.lastSource == SOURCE_RADIO) vm.radio.resume()
+        else if (!vm.music.resumeLast()) CarTools.sendMediaPlay(this)
     }
 
     // Wake from suspend: wait for the system to settle, then rebuild what the sleep may have dropped.
@@ -168,10 +178,7 @@ class MainActivity : ComponentActivity() {
             if (!p.resumeOnWake) return@launch
             vm.restoreTick++ // HomeScreen re-launches nav/media into their windows (also revives dead hosted tasks)
             if (p.autoStart && !Embedder.canEmbed(this@MainActivity)) p.navPkg?.let { Embedder.launch(this@MainActivity, it) }
-            if (p.autoPlay) {
-                delay(p.autoPlayDelaySec * 1000L)
-                CarTools.sendMediaPlay(this@MainActivity)
-            }
+            if (p.autoPlay) resumeAudio(p)
         }
     }
 

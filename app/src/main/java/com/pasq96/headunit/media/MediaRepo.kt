@@ -134,7 +134,10 @@ class MediaRepo(private val ctx: Context) {
 
     // ---- Bluetooth session only: no key fallback, a global key would reach whatever app is playing ----
 
-    fun btPlayPause() = bt.playPause { }
+    fun btPlayPause() {
+        Log.i("HUMedia", "btPlayPause controller=${bt.controller?.packageName} state=${bt.controller?.playbackState?.state}")
+        bt.playPause { }
+    }
     fun btSeekTo(ms: Long) = bt.seekTo(ms)
     fun btNext() = bt.next { }
     fun btPrevious() = bt.previous { }

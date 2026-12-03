@@ -102,8 +102,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         vm.homeVisible = false
-        vm.media.stop()
-        vm.radio.stop()
         super.onStop()
     }
 

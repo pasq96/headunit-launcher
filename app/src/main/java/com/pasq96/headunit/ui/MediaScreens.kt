@@ -289,7 +289,8 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
     val auto by vm.media.btAutoplay.collectAsStateWithLifecycle()
     var showQueue by remember { mutableStateOf(false) }
     var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) { while (true) { tick = SystemClock.elapsedRealtime(); delay(500) } }
+    // the clock only ticks while playing: a paused screen does not recompose
+    LaunchedEffect(np.playing) { tick = SystemClock.elapsedRealtime(); while (np.playing) { delay(1000); tick = SystemClock.elapsedRealtime() } }
     NativeFrame(vm, str(R.string.app_btmusic), actions = {
         if (np.queue.isNotEmpty()) Chip(str(if (showQueue) R.string.bt_queue_back else R.string.bt_queue), showQueue, accent, 40.dp) { showQueue = !showQueue }
         Chip(str(R.string.bt_autoplay), auto, accent, 40.dp) { vm.media.setBtAutoplay(!auto) }

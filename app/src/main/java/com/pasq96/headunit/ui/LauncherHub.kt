@@ -166,6 +166,12 @@ class LauncherHub(private val app: Application) {
         // the audio source that played last is what a cold start / ACC-on resumes
         scope.launch { music.state.map { it.playing }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_MUSIC) } }
         scope.launch { radio.state.map { it.live }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_RADIO) } }
+        // media and radio tracking follow the screen, not the activity: native screens live in overlay windows above other apps
+        scope.launch {
+            snapshotFlow { screenOn }.distinctUntilChanged().collect { on ->
+                if (on) { media.start(); radio.start() } else { media.stop(); radio.stop() }
+            }
+        }
         // one source at a time, the last one started wins: the radio pauses the phone and the player, and steps aside when the phone starts
         radio.onAudible = { media.btPause(); if (music.state.value.playing) music.toggle() }
         scope.launch {

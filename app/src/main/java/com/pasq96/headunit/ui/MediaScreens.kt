@@ -95,7 +95,7 @@ private fun fmtTime(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); re
 @Composable
 private fun PlayerCard(
     art: ImageBitmap?, title: String, sub: String, pos: Long, dur: Long, accent: Color, compact: Boolean,
-    modifier: Modifier, onSeek: (Long) -> Unit, lyric: String = "", controls: @Composable () -> Unit,
+    modifier: Modifier, onSeek: (Long) -> Unit, lyric: String = "", canSeek: Boolean = true, controls: @Composable () -> Unit,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val cover = @Composable {
@@ -112,7 +112,10 @@ private fun PlayerCard(
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.SpaceBetween) {
                 Txt(fmtTime(if (drag != null) (frac * dur).toLong() else pos), 14, TextLo); Txt(if (dur > 0) fmtTime(dur) else "", 14, TextLo)
             }
-            SimpleSlider(frac, accent, { drag = it }, { drag?.let { f -> if (dur > 0) onSeek((f * dur).toLong()) }; drag = null })
+            if (canSeek) SimpleSlider(frac, accent, { drag = it }, { drag?.let { f -> if (dur > 0) onSeek((f * dur).toLong()) }; drag = null })
+            else Box(Modifier.fillMaxWidth().padding(vertical = 20.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Surface2)) {
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(accent))
+            }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { controls() }
         }
     }
@@ -317,7 +320,7 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PlayerCard(
                         np.art, np.title ?: "", listOfNotNull(np.artist, np.album).filter { it.isNotBlank() }.joinToString(" · "),
-                        np.position(tick), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) },
+                        np.position(tick), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) }, canSeek = np.canSeek,
                     ) {
                         GlyphButton(G.PREV, TextHi, { vm.media.btPrevious() }, glyph = 42.dp)
                         PlayButton(np.playing, accent) { vm.media.btPlayPause() }

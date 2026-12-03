@@ -53,6 +53,7 @@ data class NowPlaying(
     val stamp: Long = 0,        // elapsedRealtime of the position sample
     val queue: List<QueueEntry> = emptyList(),   // only followed for the Bluetooth session
     val queueId: Long = -1,                      // active queue item, -1 = none
+    val canSeek: Boolean = false,                // the session advertises ACTION_SEEK_TO (AVRCP sinks usually do not)
 ) {
     /** Position extrapolated to now while playing. */
     fun position(now: Long = SystemClock.elapsedRealtime()): Long =
@@ -285,6 +286,7 @@ class MediaRepo(private val ctx: Context) {
                 speed = ps?.playbackSpeed ?: 1f,
                 queue = queue,
                 queueId = ps?.activeQueueItemId ?: -1,
+                canSeek = ps != null && (ps.actions and PlaybackState.ACTION_SEEK_TO) != 0L,
                 // only meaningful (and only kept, so duplicate snapshots compare equal) while playing
                 stamp = if (playing) ps?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime() else 0L,
             )

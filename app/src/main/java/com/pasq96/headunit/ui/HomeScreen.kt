@@ -162,7 +162,7 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
         content = {
             slots.forEachIndexed { i, (_, slot) ->
                 slot(Modifier)
-                if (slots.size == 2 && i == 0) Handle(p.handleDp, accent,
+                if (slots.size == 2 && i == 0) Handle(accent,
                     onStart = { dragging = true; if (drag < 0f) drag = p.ratio },
                     onDrag = { dx -> drag = (drag + dx / width).coerceIn(SettingsStore.MIN_RATIO, SettingsStore.MAX_RATIO) },
                     onEnd = { dragging = false; vm.set(K.ratio, drag) })
@@ -187,7 +187,7 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
 }
 
 @Composable
-private fun Handle(widthDp: Int, accent: Color, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit) {
+private fun Handle(accent: Color, onStart: () -> Unit, onDrag: (Float) -> Unit, onEnd: () -> Unit) {
     // callbacks capture the split ratio: always call the latest ones from the long-lived pointer coroutine
     val start by rememberUpdatedState(onStart)
     val drag by rememberUpdatedState(onDrag)

@@ -142,7 +142,7 @@ fun OverlayLayer(vm: LauncherHub) = HeadUnitTheme(vm) {
     if (vm.settings) SettingsPanel(vm, p, apps, accent)
     vm.menuApp?.let { AppMenu(vm, p, it, accent) }
     vm.picker?.let { AppPicker(vm, p, apps, it, accent) }
-    if (vm.colorPicker) ColorPicker(vm, p, accent)
+    if (vm.colorPicker) ColorPicker(vm, p)
     if (vm.manager) DrawerManager(vm, p, apps, accent)
     if (vm.hideManager) DockHideManager(vm, p, apps, accent)
     vm.screen?.let { NativeScreen(vm, it, accent) }
@@ -400,7 +400,7 @@ private fun DockHideManager(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, acce
 // ---- custom accent colour: saturation/value square + hue bar ----
 
 @Composable
-private fun ColorPicker(vm: LauncherHub, p: Prefs, accent: Color) {
+private fun ColorPicker(vm: LauncherHub, p: Prefs) {
     val init = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(p.accentArgb, it) } }
     var h by remember { mutableFloatStateOf(init[0]) }
     var sat by remember { mutableFloatStateOf(init[1]) }

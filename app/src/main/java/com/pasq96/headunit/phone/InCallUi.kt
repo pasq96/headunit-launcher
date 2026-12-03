@@ -1,5 +1,25 @@
 package com.pasq96.headunit.phone
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.ContactsContract
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,18 +74,15 @@ fun InCallContent(accent: Color) {
     val others = ui.calls.filter { it.id != primary.id }
     var pad by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(Bg).padding(28.dp), Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxSize().background(Bg).background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.16f), Bg))).padding(28.dp), Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(24.dp)) {
             if (pad && primary.active) DtmfPad(primary.id, accent, Modifier.weight(1f).fillMaxHeight())
             else Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.Center, Alignment.CenterHorizontally) {
-                Box(Modifier.size(120.dp).clip(CircleShape).background(Surface2), Alignment.Center) {
-                    val initial = primary.name.take(1).uppercase()
-                    if (initial.isEmpty()) Glyph(G.PERSON, TextLo, 64.dp) else Txt(initial, 56, accent, bold = true)
-                }
-                Txt(primary.name.ifEmpty { primary.number.ifEmpty { str(R.string.call_unknown) } }, 46, TextHi, bold = true, modifier = Modifier.padding(top = 18.dp), align = TextAlign.Center)
-                if (primary.name.isNotEmpty() && primary.number.isNotEmpty()) Txt(primary.number, 22, TextLo, align = TextAlign.Center)
+                CallAvatar(primary, accent)
+                Txt(primary.name.ifEmpty { primary.number.ifEmpty { str(R.string.call_unknown) } }, 52, TextHi, bold = true, modifier = Modifier.padding(top = 22.dp), align = TextAlign.Center, maxLines = 2)
+                if (primary.name.isNotEmpty() && primary.number.isNotEmpty()) Txt(primary.number, 26, TextLo, align = TextAlign.Center)
                 Txt(statusText(primary, others.any { it.active || it.holding }), 24, accent, bold = true, modifier = Modifier.padding(top = 8.dp), align = TextAlign.Center)
-                Elapsed(primary, TextLo)
+                Elapsed(primary, TextHi)
             }
             if (others.isNotEmpty()) Column(Modifier.width(340.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
                 others.forEach { SideCall(it, accent) }
@@ -105,7 +122,7 @@ private fun Elapsed(c: CallInfo, color: Color) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(c.connectMs) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
     val s = ((now - c.connectMs) / 1_000).coerceAtLeast(0)
-    Txt("%d:%02d".format(s / 60, s % 60), 22, color, modifier = Modifier.padding(top = 4.dp), align = TextAlign.Center)
+    Txt(if (s >= 3_600) "%d:%02d:%02d".format(s / 3_600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60), 44, color, bold = true, modifier = Modifier.padding(top = 6.dp), align = TextAlign.Center)
 }
 
 /** Card for a call that is not the main one: answer / decline when ringing, resume / end when held. */
@@ -155,3 +172,40 @@ private fun CallButton(label: String, modifier: Modifier, bg: Color, fg: Color, 
         Txt(label, 20, fg, bold = true)
     }
 }
+
+/** Contact photo (by number) or the initial; a pulsing ring while the call is ringing. */
+@Composable
+private fun CallAvatar(c: CallInfo, accent: Color) {
+    val photo = rememberContactPhoto(c.number)
+    Box(Modifier.size(210.dp), Alignment.Center) {
+        if (c.ringing) {
+            val k by rememberInfiniteTransition(label = "ring").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "k")
+            Box(Modifier.size(170.dp).graphicsLayer { scaleX = 1f + k * 0.3f; scaleY = 1f + k * 0.3f; alpha = (1f - k) * 0.6f }.border(4.dp, accent, CircleShape))
+        }
+        Box(Modifier.size(170.dp).clip(CircleShape).background(Surface2).border(3.dp, accent, CircleShape), Alignment.Center) {
+            val img = photo
+            if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else {
+                val initial = c.name.take(1).uppercase()
+                if (initial.isEmpty()) Glyph(G.PERSON, TextLo, 88.dp) else Txt(initial, 80, accent, bold = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberContactPhoto(number: String): ImageBitmap? {
+    val ctx = LocalContext.current
+    val photo by produceState<ImageBitmap?>(null, number) {
+        value = if (number.isBlank()) null else withContext(Dispatchers.IO) { loadPhoto(ctx, number) }
+    }
+    return photo
+}
+
+private fun loadPhoto(ctx: Context, number: String): ImageBitmap? = runCatching {
+    val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+    ctx.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.PHOTO_URI), null, null, null)?.use { cur ->
+        val photoUri = if (cur.moveToFirst()) cur.getString(0) else null
+        photoUri?.let { ctx.contentResolver.openInputStream(Uri.parse(it))?.use { st -> BitmapFactory.decodeStream(st)?.asImageBitmap() } }
+    }
+}.getOrNull()

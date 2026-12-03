@@ -27,6 +27,7 @@ import java.util.Locale
 import java.util.Date
 import java.text.SimpleDateFormat
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -262,8 +263,10 @@ internal fun ShieldTile(hub: LauncherHub, pkg: String) = HeadUnitTheme(hub) {
 @Composable
 private fun MediaSwitch(vm: LauncherHub, accent: Color, modifier: Modifier) {
     val r by vm.radio.state.collectAsStateWithLifecycle()
-    val pager = rememberPagerState(initialPage = if (r.live) 1 else 0) { 2 }
-    LaunchedEffect(r.live) { pager.animateScrollToPage(if (r.live) 1 else 0) }
+    // the first slide is whatever is audible: radio while it plays, otherwise the media session (Bluetooth, music, streaming)
+    val radioAudible = r.live && !r.muted
+    val pager = rememberPagerState(initialPage = if (radioAudible) 1 else 0) { 2 }
+    LaunchedEffect(radioAudible) { pager.animateScrollToPage(if (radioAudible) 1 else 0) }
     Column(modifier, Arrangement.spacedBy(Sp.s)) {
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = Sp.s) { page ->
             if (page == 0) MediaCard(vm, accent, Modifier.fillMaxSize()) else RadioPanel(vm, accent, Modifier.fillMaxSize())
@@ -291,7 +294,7 @@ private fun MediaCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
                 vm.openNative(NativeApp.MUSIC)
                 scope.launch { if (!vm.music.state.value.playing) { vm.music.resumeLast(); vm.music.toggle() } }
             }
-        }.padding(Sp.l),
+        }.padding(Sp.m),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         if (!np.hasAccess) {
@@ -299,12 +302,13 @@ private fun MediaCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
             Button(str(R.string.media_enable), accent, { openNotificationAccess(ctx) }, Modifier.padding(top = Sp.m))
             return@Column
         }
-        Box(Modifier.size(ArtSize).clip(RoundedCornerShape(Rad.s)).background(Surface2), Alignment.Center) {
-            np.art?.let { Image(it, null, Modifier.fillMaxSize()) }
+        // the cover takes all the height the text and buttons leave free
+        Box(Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(Rad.s)).background(Surface2), Alignment.Center) {
+            np.art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
-        Txt(np.title ?: str(R.string.media_no_track), T.title, modifier = Modifier.padding(top = Sp.m), align = TextAlign.Center)
+        Txt(np.title ?: str(R.string.media_no_track), T.title, modifier = Modifier.padding(top = Sp.s), align = TextAlign.Center)
         Txt(np.artist ?: "", T.body, TextLo, align = TextAlign.Center)
-        Row(Modifier.padding(top = Sp.m), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+        Row(Modifier.padding(top = Sp.s), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
             GlyphButton(G.PREV, TextHi, { vm.media.previous() }, Sp.touch + Sp.s, Ico.l)
             GlyphButton(if (np.playing) G.PAUSE else G.PLAY, accent, { vm.media.playPause() }, Sp.touch + Sp.xl, Ico.l + Sp.s)
             GlyphButton(G.NEXT, TextHi, { vm.media.next() }, Sp.touch + Sp.s, Ico.l)
@@ -328,7 +332,6 @@ private const val SWIPE_PX = 36f
 private val HandleBarW = 6.dp
 private val HandleBarH = 72.dp
 private val TitleBarH = 36.dp
-private val ArtSize = 160.dp
 private val RoleBorder = 2.dp
 
 /** Invisible edge zone: a swipe towards the screen brings the dock back (no tab is drawn over full-screen apps). */

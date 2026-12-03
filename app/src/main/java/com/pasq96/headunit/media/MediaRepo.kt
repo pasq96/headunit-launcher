@@ -16,6 +16,7 @@ import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -143,7 +144,13 @@ class MediaRepo(private val ctx: Context) {
 
     private fun sessions(): List<MediaController> = runCatching { msm.getActiveSessions(listener) }.getOrDefault(emptyList())
 
-    private fun refresh(list: List<MediaController>) { any.pick(list); bt.pick(list) }
+    private var lastSeen = ""
+
+    private fun refresh(list: List<MediaController>) {
+        val seen = list.joinToString { it.packageName }
+        if (seen != lastSeen) { lastSeen = seen; Log.i("HUMedia", "sessions: ${seen.ifEmpty { "none" }}") }
+        any.pick(list); bt.pick(list)
+    }
 
     /** Follows the best session among those [accept]ed: a playing one first. */
     private inner class Tracker(private val withQueue: Boolean, private val accept: (MediaController) -> Boolean) {

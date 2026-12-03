@@ -1,5 +1,6 @@
 package com.pasq96.headunit.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -288,10 +289,40 @@ private fun Pressable(
     Box(m.clickable(interactionSource = src, indication = null, enabled = enabled, role = role, onClick = onClick), Alignment.Center, content = content)
 }
 
-/** Icon-only button. A close glyph gets its description automatically; pass [desc] for the others. */
+/** Default accessibility label per glyph (null: decorative or ambiguous, the caller passes [GlyphButton] `desc`). */
+@StringRes
+private fun G.descRes(): Int? = when (this) {
+    G.CLOSE -> R.string.ui_close
+    G.PREV, G.CHEV_L -> R.string.a11y_prev
+    G.NEXT, G.CHEV_R -> R.string.a11y_next
+    G.PLAY -> R.string.a11y_play
+    G.PAUSE -> R.string.a11y_pause
+    G.UP -> R.string.a11y_up
+    G.DOWN -> R.string.a11y_down
+    G.EYE_OFF -> R.string.a11y_show
+    G.EYE -> R.string.a11y_hide
+    G.SPLIT, G.SOLO_L, G.SOLO_R -> R.string.a11y_panels
+    G.HEART -> R.string.a11y_favourite
+    G.EQ -> R.string.a11y_equalizer
+    G.SHUFFLE -> R.string.a11y_shuffle
+    G.REPEAT -> R.string.a11y_repeat
+    G.REFRESH -> R.string.a11y_refresh
+    G.RADIO -> R.string.a11y_radio
+    G.TRASH, G.BACKSPACE -> R.string.a11y_delete
+    G.SEEK_UP -> R.string.a11y_seek_up
+    G.SEEK_DOWN -> R.string.a11y_seek_down
+    G.STEP_UP -> R.string.a11y_step_up
+    G.STEP_DOWN -> R.string.a11y_step_down
+    G.GEAR -> R.string.a11y_settings
+    G.GRID -> R.string.a11y_apps
+    G.INFO -> R.string.a11y_info
+    else -> null
+}
+
+/** Icon-only button; the description defaults from the glyph, pass [desc] to override. */
 @Composable
 fun GlyphButton(g: G, tint: Color, onClick: () -> Unit, size: Dp = Sp.touch, glyph: Dp = 32.dp, desc: String? = null) {
-    val d = desc ?: if (g == G.CLOSE) str(R.string.ui_close) else null
+    val d = desc ?: g.descRes()?.let { str(it) }
     Pressable(Modifier.size(maxOf(size, Sp.touch)).clip(RoundedCornerShape(Rad.s)), onClick, desc = d) { Glyph(g, tint, glyph) }
 }
 

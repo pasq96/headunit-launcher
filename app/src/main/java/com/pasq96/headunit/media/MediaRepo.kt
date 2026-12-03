@@ -259,13 +259,14 @@ class MediaRepo(private val ctx: Context) {
             val tTitle = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
             val tArtist = (md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.trim().orEmpty()
             val noArt = raw == null && uri == null && c?.packageName?.let { NotifCovers.map.value[it] } == null
-            val key = if (noArt && tTitle.isNotEmpty() && tArtist.isNotEmpty()) "$tArtist|$tTitle" else null
+            val tAlbum = md?.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim().orEmpty()
+            val key = if (noArt && tTitle.isNotEmpty() && tArtist.isNotEmpty()) "$tArtist|$tTitle|$tAlbum" else null
             if (key != lookedKey) {
                 lookedKey = key
                 if (key != null) {
                     artImage = null
                     scope.launch {
-                        val b = CoverLookup.find(ctx, tArtist, tTitle)
+                        val b = CoverLookup.find(ctx, tArtist, tTitle, tAlbum)
                         if (b != null && lookedKey == key) { artImage = Bitmap.createScaledBitmap(b, ART_PX, ART_PX, true).asImageBitmap(); publish() }
                     }
                 }

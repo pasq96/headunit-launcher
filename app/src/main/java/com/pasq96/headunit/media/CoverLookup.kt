@@ -21,13 +21,13 @@ internal object CoverLookup {
     private val mem = LruCache<String, Bitmap>(24)
     private val miss = HashSet<String>()
 
-    suspend fun find(ctx: Context, artist: String, title: String): Bitmap? = withContext(Dispatchers.IO) {
-        val key = "${artist.lowercase()}|${title.lowercase()}"
+    suspend fun find(ctx: Context, artist: String, title: String, album: String = ""): Bitmap? = withContext(Dispatchers.IO) {
+        val key = "${artist.lowercase()}|${title.lowercase()}|${album.lowercase()}"
         mem.get(key)?.let { return@withContext it }
         if (synchronized(miss) { key in miss }) return@withContext null
         val file = File(ctx.cacheDir, "covers/${key.hashCode()}.jpg")
         if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { mem.put(key, it); return@withContext it }
-        val res = runCatching { download(artist, title) }
+        val res = runCatching { download(artist, title, album) }
         // a network failure is retried later; only a clean "nothing found" is remembered
         res.onFailure { Log.w("HUMedia", "cover lookup: $it") }
         val bmp = res.getOrNull()
@@ -40,19 +40,19 @@ internal object CoverLookup {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("\\(.*?\\)|\\[.*?]"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    private fun download(artist: String, title: String): Bitmap? {
+    /** Among the title matches, the release whose name matches the session's album wins; otherwise the first match. */
+    private fun download(artist: String, title: String, album: String): Bitmap? {
         val q = URLEncoder.encode("$artist $title", "UTF-8")
-        val results = JSONObject(get("https://itunes.apple.com/search?media=music&entity=song&limit=5&term=$q")).optJSONArray("results") ?: return null
+        val results = JSONObject(get("https://itunes.apple.com/search?media=music&entity=song&limit=15&term=$q")).optJSONArray("results") ?: return null
         val t = norm(title)
-        for (i in 0 until results.length()) {
-            val r = results.getJSONObject(i)
+        val a = norm(album)
+        val hits = (0 until results.length()).map { results.getJSONObject(it) }.filter { r ->
             val tn = norm(r.optString("trackName"))
-            if (t.isEmpty() || tn.isEmpty() || !(tn.contains(t) || t.contains(tn))) continue
-            val art = r.optString("artworkUrl100").takeIf { it.isNotEmpty() } ?: continue
-            val conn = open(art.replace("100x100", "600x600"))
-            return conn.inputStream.use { BitmapFactory.decodeStream(it) }
+            t.isNotEmpty() && tn.isNotEmpty() && (tn.contains(t) || t.contains(tn)) && r.optString("artworkUrl100").isNotEmpty()
         }
-        return null
+        val best = hits.firstOrNull { a.isNotEmpty() && norm(it.optString("collectionName")).let { c -> c.contains(a) || a.contains(c) } } ?: hits.firstOrNull() ?: return null
+        val conn = open(best.optString("artworkUrl100").replace("100x100", "600x600"))
+        return conn.inputStream.use { BitmapFactory.decodeStream(it) }
     }
 
     private fun open(url: String): HttpURLConnection =

@@ -183,7 +183,7 @@ class LauncherHub(private val app: Application) {
     /** Opens a native screen from outside the UI (public intents): panels close first so it is what the user sees. */
     fun openNative(target: NativeApp) { closeOverlays(); screen = target }
 
-    /** VIEW audio/*: opens the player and plays [uri], through its library entry when it has one, else as a one-track queue. */
+    /** VIEW of an audio uri: opens the player and plays [uri], through its library entry when it has one, else as a one-track queue. */
     fun openAudio(uri: Uri) {
         openNative(NativeApp.MUSIC)
         scope.launch {

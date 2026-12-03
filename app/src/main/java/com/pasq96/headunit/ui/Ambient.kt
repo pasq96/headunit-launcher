@@ -10,6 +10,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import com.pasq96.headunit.audio.AudioLevel
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -25,22 +29,30 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Soft glow behind the player: three slow-drifting colour blobs taken from the cover, breathing in intensity while the music
- * plays and fading out when it stops. No audio capture is involved (no microphone permission): the motion is synthetic.
+ * Soft glow behind the player: three slow-drifting colour blobs taken from the cover, pulsing with the real loudness of the
+ * audio mix ([AudioLevel]) and fading out when the music stops; a synthetic breathing replaces it when the mix cannot be read.
  */
 @Composable
 internal fun AmbientGlow(art: ImageBitmap?, playing: Boolean, accent: Color, modifier: Modifier = Modifier) {
     val fade by animateFloatAsState(if (playing) 1f else 0f, tween(900), label = "ambient-fade")
     val colors = remember(art, accent) { coverColors(art, accent) }
+    val ctx = LocalContext.current
+    DisposableEffect(playing) {
+        if (playing) AudioLevel.start(ctx)
+        onDispose { AudioLevel.stop() }
+    }
+    val live by AudioLevel.live.collectAsState()
+    val heard by AudioLevel.level.collectAsState()
     if (fade < 0.01f) { Box(modifier); return }
     // integer multiples of one period: the loop is seamless
     val t by rememberInfiniteTransition(label = "ambient").animateFloat(0f, 1f, infiniteRepeatable(tween(28_000, easing = LinearEasing), RepeatMode.Restart), label = "t")
     Box(
         modifier.drawBehind {
             val u = t * 2f * PI.toFloat()
-            val level = 0.55f + 0.25f * sin(u * 9f) + 0.20f * sin(u * 14f + 1.3f)   // 0.1..1.0
-            val r = max(size.width, size.height) * (0.55f + 0.08f * level)
-            val a = (0.10f + 0.16f * level) * fade
+            // real loudness when the mix can be read, a gentle synthetic breathing otherwise
+            val level = if (live) heard else 0.55f + 0.25f * sin(u * 9f) + 0.20f * sin(u * 14f + 1.3f)
+            val r = max(size.width, size.height) * (0.50f + 0.18f * level)
+            val a = (0.08f + 0.30f * level) * fade
             val centers = listOf(
                 Offset(size.width * (0.28f + 0.14f * cos(u * 2f)), size.height * (0.30f + 0.12f * sin(u * 3f))),
                 Offset(size.width * (0.74f + 0.12f * sin(u * 3f + 1f)), size.height * (0.38f + 0.14f * cos(u * 2f + 2f))),

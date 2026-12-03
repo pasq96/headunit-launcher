@@ -95,7 +95,7 @@ private fun fmtTime(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); re
 @Composable
 private fun PlayerCard(
     art: ImageBitmap?, title: String, sub: String, pos: Long, dur: Long, accent: Color, compact: Boolean,
-    modifier: Modifier, onSeek: (Long) -> Unit, lyric: String = "", canSeek: Boolean = true, controls: @Composable () -> Unit,
+    modifier: Modifier, onSeek: (Long) -> Unit, lyric: String = "", canSeek: Boolean = true, playing: Boolean = false, controls: @Composable () -> Unit,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val cover = @Composable {
@@ -121,8 +121,11 @@ private fun PlayerCard(
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) { controls() }
         }
     }
-    if (compact) Column(modifier, Arrangement.Center, Alignment.CenterHorizontally) { cover(); info(Modifier.fillMaxWidth().padding(top = 14.dp)) }
-    else Row(modifier, Arrangement.spacedBy(28.dp), Alignment.CenterVertically) { cover(); info(Modifier.weight(1f)) }
+    Box(modifier) {
+        AmbientGlow(art, playing, accent, Modifier.matchParentSize())
+        if (compact) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { cover(); info(Modifier.fillMaxWidth().padding(top = 14.dp)) }
+        else Row(Modifier.fillMaxSize(), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) { cover(); info(Modifier.weight(1f)) }
+    }
 }
 
 @Composable
@@ -218,7 +221,7 @@ internal fun MusicScreen(vm: LauncherHub, accent: Color) {
         Row(Modifier.fillMaxSize().padding(top = 10.dp), Arrangement.spacedBy(24.dp)) {
             PlayerCard(
                 s.art, t?.title ?: str(R.string.music_idle), listOfNotNull(t?.artist?.takeIf { it.isNotBlank() }, t?.album?.takeIf { it.isNotBlank() }).joinToString("\n"),
-                pos, dur, accent, true, Modifier.weight(0.9f).fillMaxHeight(), { mp.seekTo(it) }, lyrics?.lineAt(pos).orEmpty(),
+                pos, dur, accent, true, Modifier.weight(0.9f).fillMaxHeight(), { mp.seekTo(it) }, lyrics?.lineAt(pos).orEmpty(), playing = s.playing,
             ) {
                 GlyphButton(G.SHUFFLE, if (s.shuffle) accent else TextLo, { mp.toggleShuffle() })
                 GlyphButton(G.PREV, TextHi, { mp.previous() }, glyph = 38.dp)
@@ -322,7 +325,7 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PlayerCard(
                         np.art, np.title ?: "", listOfNotNull(np.artist, np.album).filter { it.isNotBlank() }.joinToString("\n"),
-                        np.position(tick), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) }, canSeek = np.canSeek,
+                        np.position(tick), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) }, canSeek = np.canSeek, playing = np.playing,
                     ) {
                         GlyphButton(G.PREV, TextHi, { vm.media.btPrevious() }, glyph = 42.dp)
                         PlayButton(np.playing, accent) { vm.media.btPlayPause() }

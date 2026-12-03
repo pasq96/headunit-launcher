@@ -1,0 +1,77 @@
+package com.pasq96.headunit.ui
+
+import android.graphics.Bitmap
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+/**
+ * Soft glow behind the player: three slow-drifting colour blobs taken from the cover, breathing in intensity while the music
+ * plays and fading out when it stops. No audio capture is involved (no microphone permission): the motion is synthetic.
+ */
+@Composable
+internal fun AmbientGlow(art: ImageBitmap?, playing: Boolean, accent: Color, modifier: Modifier = Modifier) {
+    val fade by animateFloatAsState(if (playing) 1f else 0f, tween(900), label = "ambient-fade")
+    val colors = remember(art, accent) { coverColors(art, accent) }
+    if (fade < 0.01f) { Box(modifier); return }
+    // integer multiples of one period: the loop is seamless
+    val t by rememberInfiniteTransition(label = "ambient").animateFloat(0f, 1f, infiniteRepeatable(tween(28_000, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    Box(
+        modifier.drawBehind {
+            val u = t * 2f * PI.toFloat()
+            val level = 0.55f + 0.25f * sin(u * 9f) + 0.20f * sin(u * 14f + 1.3f)   // 0.1..1.0
+            val r = max(size.width, size.height) * (0.55f + 0.08f * level)
+            val a = (0.10f + 0.16f * level) * fade
+            val centers = listOf(
+                Offset(size.width * (0.28f + 0.14f * cos(u * 2f)), size.height * (0.30f + 0.12f * sin(u * 3f))),
+                Offset(size.width * (0.74f + 0.12f * sin(u * 3f + 1f)), size.height * (0.38f + 0.14f * cos(u * 2f + 2f))),
+                Offset(size.width * (0.50f + 0.18f * cos(u * 4f + 4f)), size.height * (0.80f + 0.08f * sin(u * 5f))),
+            )
+            centers.forEachIndexed { i, c ->
+                val col = colors[i % colors.size].copy(alpha = a)
+                drawCircle(Brush.radialGradient(listOf(col, Color.Transparent), c, r * (0.85f + 0.1f * i)), r, c)
+            }
+        },
+    )
+}
+
+/** The two most vivid, distinct hues of the cover (accent when it has none), plus the accent as third colour. */
+private fun coverColors(art: ImageBitmap?, accent: Color): List<Color> {
+    val src = art?.let { runCatching { it.asAndroidBitmap() }.getOrNull() } ?: return listOf(accent)
+    val s = runCatching { Bitmap.createScaledBitmap(src, 16, 16, true) }.getOrNull() ?: return listOf(accent)
+    val weight = FloatArray(12); val sum = Array(12) { FloatArray(3) }
+    val hsv = FloatArray(3)
+    for (y in 0 until 16) for (x in 0 until 16) {
+        val p = s.getPixel(x, y)
+        android.graphics.Color.colorToHSV(p, hsv)
+        val w = hsv[1] * hsv[2]
+        if (w < 0.12f) continue
+        val b = (hsv[0] / 30f).toInt().coerceIn(0, 11)
+        weight[b] += w
+        sum[b][0] += android.graphics.Color.red(p) * w; sum[b][1] += android.graphics.Color.green(p) * w; sum[b][2] += android.graphics.Color.blue(p) * w
+    }
+    val order = (0 until 12).filter { weight[it] > 0f }.sortedByDescending { weight[it] }
+    val picked = ArrayList<Int>()
+    for (b in order) if (picked.none { minOf((it - b + 12) % 12, (b - it + 12) % 12) < 2 }) picked.add(b)
+    val out = picked.take(2).map { b -> Color(sum[b][0] / weight[b] / 255f, sum[b][1] / weight[b] / 255f, sum[b][2] / weight[b] / 255f) }
+    return (out + accent).let { if (out.isEmpty()) listOf(accent) else it }
+}

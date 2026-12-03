@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,6 +74,7 @@ import com.pasq96.headunit.data.SettingsStore
 import com.pasq96.headunit.embed.Embedder
 import com.pasq96.headunit.tools.CarTools
 import com.pasq96.headunit.tools.Links
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -275,8 +277,16 @@ private fun MediaCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
     val ctx = LocalContext.current
     val np by vm.media.state.collectAsStateWithLifecycle()
     val bt by vm.media.btState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     Column(
-        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable { vm.openNative(if (np.pkg != null && np.pkg == bt.pkg) NativeApp.BT else NativeApp.MUSIC) }.padding(Sp.l),
+        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable {
+            // opens full screen and starts playing, like the radio tile
+            if (np.pkg != null && np.pkg == bt.pkg) { vm.openNative(NativeApp.BT); vm.media.btPlay() }
+            else {
+                vm.openNative(NativeApp.MUSIC)
+                scope.launch { if (!vm.music.state.value.playing) { vm.music.resumeLast(); vm.music.toggle() } }
+            }
+        }.padding(Sp.l),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         if (!np.hasAccess) {

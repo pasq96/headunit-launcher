@@ -217,7 +217,6 @@
     <string name="music_empty">Nessun brano trovato su memoria interna o USB.</string>
     <string name="bt_no_access">Serve l\'accesso alle notifiche per controllare la musica Bluetooth.</string>
     <string name="bt_idle">Nessuna riproduzione Bluetooth in corso</string>
-    <string name="bt_source">Sorgente: %1$s</string>
     <string name="files_internal">Memoria interna</string>
     <string name="files_usb">USB %1$d</string>
     <string name="files_denied">Accesso negato. Concedi i permessi dalle impostazioni (Concedi permessi).</string>

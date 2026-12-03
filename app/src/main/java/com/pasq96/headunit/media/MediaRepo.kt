@@ -139,6 +139,9 @@ class MediaRepo(private val ctx: Context) {
     fun btNext() = bt.next { }
     fun btPrevious() = bt.previous { }
     fun btSkipToQueue(id: Long) { bt.controller?.transportControls?.skipToQueueItem(id) }
+    /** Starts the phone's player unless it already plays. */
+    fun btPlay() { bt.controller?.takeIf { it.playbackState?.state != PlaybackState.STATE_PLAYING }?.transportControls?.play() }
+
     /** Pauses the phone only if it is playing (the radio takes over). */
     fun btPause() { bt.controller?.takeIf { it.playbackState?.state == PlaybackState.STATE_PLAYING }?.transportControls?.pause() }
     fun btStop() { bt.controller?.transportControls?.stop() }

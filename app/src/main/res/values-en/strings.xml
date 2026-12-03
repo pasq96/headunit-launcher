@@ -217,7 +217,6 @@
     <string name="music_empty">No tracks found on internal storage or USB.</string>
     <string name="bt_no_access">Notification access is needed to control Bluetooth music.</string>
     <string name="bt_idle">No Bluetooth playback</string>
-    <string name="bt_source">Source: %1$s</string>
     <string name="files_internal">Internal storage</string>
     <string name="files_usb">USB %1$d</string>
     <string name="files_denied">Access denied. Grant permissions from settings (Grant permissions).</string>

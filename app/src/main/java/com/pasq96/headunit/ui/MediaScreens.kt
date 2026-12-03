@@ -290,7 +290,6 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
     var showQueue by remember { mutableStateOf(false) }
     var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { tick = SystemClock.elapsedRealtime(); delay(500) } }
-    val source = remember(np.pkg) { np.pkg?.let { runCatching { ctx.packageManager.run { getApplicationLabel(getApplicationInfo(it, 0)).toString() } }.getOrNull() } }
     NativeFrame(vm, str(R.string.app_btmusic), actions = {
         if (np.queue.isNotEmpty()) Chip(str(if (showQueue) R.string.bt_queue_back else R.string.bt_queue), showQueue, accent, 40.dp) { showQueue = !showQueue }
         Chip(str(R.string.bt_autoplay), auto, accent, 40.dp) { vm.media.setBtAutoplay(!auto) }
@@ -323,7 +322,6 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
                         PlayButton(np.playing, accent) { vm.media.btPlayPause() }
                         GlyphButton(G.NEXT, TextHi, { vm.media.btNext() }, glyph = 42.dp)
                     }
-                    if (source != null) Txt(str(R.string.bt_source, source), 14, TextLo, modifier = Modifier.padding(top = 18.dp))
                 }
             }
         }

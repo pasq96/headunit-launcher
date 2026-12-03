@@ -336,6 +336,8 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     }
     override fun resume() = run {
         val st = _state.value
+        // already playing: retuning on every screen open only glitches the audio
+        if (st.live && !st.muted && st.freqKhz > 0) return@run
         touch { copy(muted = false) }
         grabFocus()
         fw.call("setRadioMode", 1)

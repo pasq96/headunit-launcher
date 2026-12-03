@@ -186,8 +186,16 @@ class OverlayService : Service() {
         val v = dockView
         if (v == null) {
             val nv = composeView { DockLayer(hub) }
-            if (tryAdd(nv, lp)) { dockView = nv; hub.dockInOverlay = true }
+            if (tryAdd(nv, lp)) { dockView = nv; hub.dockInOverlay = true; raisePanels() }
         } else runCatching { wm.updateViewLayout(v, lp) }
+    }
+
+    /** A freshly added window lands on top of the others: re-add an open panel so the dock never covers it. */
+    private fun raisePanels() {
+        val v = panelView ?: return
+        runCatching { wm.removeView(v) }
+        panelView = null
+        updatePanels(hub.hasOverlay())
     }
 
     /** 1px untouchable window whose screenBrightness the system applies to the whole screen. */

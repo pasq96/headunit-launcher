@@ -330,12 +330,27 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         } else {
             touch { copy(muted = false) }
             grabFocus()
+            selectRadioChannel()
             fw.call("setRadioMode", 1)
             if (st.freqKhz > 0) fw.call("play", st.band.code, if (st.band.am) st.freqKhz else st.freqKhz / 10, -1)
         }
     }
+    /**
+     * What the stock RadioControl.requestAudioFocus does first: routes the head unit's audio input to the radio
+     * (IMAudioManager.updateAudioChannel(pkg, Channel.RADIO)). Without it the tuner runs but stays silent until the stock app opens.
+     */
+    private fun selectRadioChannel() {
+        runCatching {
+            val mc = Class.forName("com.imotor.framework.media.IMAudioManager")
+            val radio = Class.forName("com.imotor.framework.media.IMAudioManager\$Channel").enumConstants?.firstOrNull { (it as Enum<*>).name == "RADIO" } ?: return
+            val m = mc.getMethod("getInstance", Context::class.java).invoke(null, ctx)
+            mc.methods.first { it.name == "updateAudioChannel" && it.parameterCount == 2 }.invoke(m, ctx.packageName, radio)
+        }.onFailure { Log.w(TAG, "updateAudioChannel: ${it.cause ?: it}") }
+    }
+
     override fun resume() = run {
         val st = _state.value
+        selectRadioChannel()
         // already playing: retuning on every screen open only glitches the audio
         if (st.live && !st.muted && st.freqKhz > 0) return@run
         touch { copy(muted = false) }

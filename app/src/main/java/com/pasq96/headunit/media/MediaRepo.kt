@@ -258,7 +258,7 @@ private class BtLink(private val ctx: Context) {
         registered = true
         val a = adapter
         PROFILES.forEach { p -> runCatching { a?.getProfileProxy(ctx, listener(p), p) } }
-        val f = IntentFilter().apply { listOf(A2DP_SINK_STATE, AVRCP_CT_STATE, BluetoothAdapter.ACTION_STATE_CHANGED).forEach { addAction(it) } }
+        val f = IntentFilter().apply { listOf(A2DP_SINK_STATE, AVRCP_CT_STATE, HFP_CLIENT_STATE, BluetoothAdapter.ACTION_STATE_CHANGED).forEach { addAction(it) } }
         ContextCompat.registerReceiver(ctx, rx, f, ContextCompat.RECEIVER_EXPORTED)
     }
 
@@ -274,11 +274,15 @@ private class BtLink(private val ctx: Context) {
     }
 
     private fun recompute() {
-        _linked.value = proxies.values.any { runCatching { it.connectedDevices.isNotEmpty() }.getOrDefault(false) }
+        // the phone app trusts the HFP client state, so it counts here too; proxies alone can stay empty on this stack
+        val byState = LINK_PROFILES.any { runCatching { adapter?.getProfileConnectionState(it) == BluetoothProfile.STATE_CONNECTED }.getOrDefault(false) }
+        _linked.value = byState || proxies.values.any { runCatching { it.connectedDevices.isNotEmpty() }.getOrDefault(false) }
     }
 
     private companion object {
         val PROFILES = intArrayOf(11, 12)
+        val LINK_PROFILES = intArrayOf(11, 12, 16)
+        const val HFP_CLIENT_STATE = "android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED"
         const val A2DP_SINK_STATE = "android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED"
         const val AVRCP_CT_STATE = "android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED"
     }

@@ -40,17 +40,17 @@ internal object CoverLookup {
 
     private fun norm(s: String) = s.lowercase().replace(Regex("\\(.*?\\)|\\[.*?]"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    /** Among the title matches, the release whose name matches the session's album wins; otherwise the first match. */
+    private fun same(a: String, b: String) = a.isNotEmpty() && b.isNotEmpty() && (a.contains(b) || b.contains(a))
+
+    /** Match order: title, then artist (both required), then album (preferred); a release with another artist is never used. */
     private fun download(artist: String, title: String, album: String): Bitmap? {
         val q = URLEncoder.encode("$artist $title", "UTF-8")
-        val results = JSONObject(get("https://itunes.apple.com/search?media=music&entity=song&limit=15&term=$q")).optJSONArray("results") ?: return null
-        val t = norm(title)
-        val a = norm(album)
+        val results = JSONObject(get("https://itunes.apple.com/search?media=music&entity=song&limit=25&term=$q")).optJSONArray("results") ?: return null
+        val t = norm(title); val ar = norm(artist); val al = norm(album)
         val hits = (0 until results.length()).map { results.getJSONObject(it) }.filter { r ->
-            val tn = norm(r.optString("trackName"))
-            t.isNotEmpty() && tn.isNotEmpty() && (tn.contains(t) || t.contains(tn)) && r.optString("artworkUrl100").isNotEmpty()
+            same(norm(r.optString("trackName")), t) && same(norm(r.optString("artistName")), ar) && r.optString("artworkUrl100").isNotEmpty()
         }
-        val best = hits.firstOrNull { a.isNotEmpty() && norm(it.optString("collectionName")).let { c -> c.contains(a) || a.contains(c) } } ?: hits.firstOrNull() ?: return null
+        val best = hits.firstOrNull { same(norm(it.optString("collectionName")), al) } ?: hits.firstOrNull() ?: return null
         val conn = open(best.optString("artworkUrl100").replace("100x100", "600x600"))
         return conn.inputStream.use { BitmapFactory.decodeStream(it) }
     }

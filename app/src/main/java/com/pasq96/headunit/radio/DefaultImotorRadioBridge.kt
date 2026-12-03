@@ -4,6 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.provider.Settings
+import com.pasq96.headunit.HeadUnitApp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,11 +39,13 @@ import kotlinx.coroutines.launch
  * the platform RadioManager (reflection, see FrameworkRadio) with the RadioService actions as fallback.
  *
  * Still delegated to the stock app (com.imotor.fmam, RadioService) and NOT replicated here:
- *  - audio: RadioPlayer (silent AudioTrack keeping the stream open), audio focus, IMAudioManager.updateAudioChannel(RADIO);
+ *  - audio: RadioPlayer (silent AudioTrack keeping the stream open), IMAudioManager.updateAudioChannel(RADIO); plain audio focus
+ *    is requested here only when fmam is disabled (see [grabFocus]);
  *  - MediaSession "fmam_mediaButton" + MEDIA_BUTTON receiver (steering wheel, long press = scan, vendor keys 318/319/330/331);
- *  - TaService window and focus "com.imotor.fmam.rds" (here only the TA flag is shown and can be dismissed);
+ *  - TaService window and focus "com.imotor.fmam.rds" (here the TA flag drives an own overlay, see [TaOverlay]; off by default while fmam is on);
  *  - broadcasts MEDIA_INFO / MEDIA_PLAY_STATE / MEDIA_APP_EXIT consumed by the DSP and the cluster;
- *  - voice commands (com.imotor.radio.data), AS (auto store) vs PS (preview scan), writing to the MCU station memory.
+ *  - voice commands (com.imotor.radio.data), writing to the MCU station memory;
+ *  - MEDIA_INFO and VehicleManager.setRadioInfo for the cluster: extras/argument types unverified, not emitted.
  * With fmam disabled only the reflection path on RadioManager stays alive, without focus or session.
  */
 class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
@@ -41,7 +53,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs by lazy { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
     private val fm3 = File("/system/app/FMAM/FM123").exists()
-    private val _state = MutableStateFlow(RadioState(bands = initialBands()))
+    private val _state = MutableStateFlow(RadioState(bands = initialBands(), taOverlay = prefs.getBoolean("ta_overlay", !stockActive())))
     override val state: StateFlow<RadioState> = _state.asStateFlow()
     private val _favs = MutableStateFlow(loadFavs())
     override val favorites: StateFlow<List<RadioFavorite>> = _favs.asStateFlow()
@@ -50,6 +62,9 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     private var logJob: Job? = null
     private var pollJob: Job? = null
     private var watchdog: Job? = null
+    private var taJob: Job? = null
+    private val audioMgr by lazy { ctx.getSystemService(AudioManager::class.java) }
+    private var focus: AudioFocusRequest? = null
     private val procLock = Any()
     private var proc: Process? = null          // guarded by procLock
     private var running = false                // guarded by procLock: false = stop() won the race, never keep a new logcat
@@ -93,9 +108,19 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         if (pollJob?.isActive == true) return
         synchronized(procLock) { running = true }
         runCatching { ContextCompat.registerReceiver(ctx, mediaRx, IntentFilter("com.imotor.intent.MEDIA_UPDATE"), ContextCompat.RECEIVER_EXPORTED) }
-        runCatching {
-            val f = IntentFilter(ACTION_TA_CHANGED).apply { addAction(ACTION_TA_START) }
-            ContextCompat.registerReceiver(ctx, taRx, f, ContextCompat.RECEIVER_EXPORTED)
+        // TA listening outlives stop(): the announcement window has to work while another app is on top
+        if (taJob == null) {
+            runCatching {
+                val f = IntentFilter(ACTION_TA_CHANGED).apply { addAction(ACTION_TA_START) }
+                ContextCompat.registerReceiver(ctx, taRx, f, ContextCompat.RECEIVER_EXPORTED)
+            }
+            taJob = scope.launch {
+                _state.map { it.taActive && it.taOverlay }.distinctUntilChanged().collectLatest { on ->
+                    withContext(Dispatchers.Main) { updateTaOverlay(on) }
+                    // an announcement whose end broadcast was missed must not stay on screen
+                    if (on) { delay(TA_MAX_MS); _state.update { it.copy(taActive = false) } }
+                }
+            }
         }
         pollJob = scope.launch {
             while (isActive) {
@@ -128,7 +153,6 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
 
     override fun stop() {
         runCatching { ctx.unregisterReceiver(mediaRx) }
-        runCatching { ctx.unregisterReceiver(taRx) }
         pollJob?.cancel(); pollJob = null
         logJob?.cancel(); logJob = null
         watchdog?.cancel(); watchdog = null
@@ -301,9 +325,11 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val st = _state.value
         if (!st.muted) {
             touch { copy(muted = true) }
+            dropFocus()
             if (!fw.call("setRadioMode", 0)) fw.call("releaseMode")
         } else {
             touch { copy(muted = false) }
+            grabFocus()
             fw.call("setRadioMode", 1)
             if (st.freqKhz > 0) fw.call("play", st.band.code, if (st.band.am) st.freqKhz else st.freqKhz / 10, -1)
         }
@@ -311,6 +337,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     override fun resume() = run {
         val st = _state.value
         touch { copy(muted = false) }
+        grabFocus()
         fw.call("setRadioMode", 1)
         // frequency unknown after boot: retune a known one so the display and seek/step start from a real station
         val khz = st.freqKhz.takeIf { it > 0 } ?: prefs.getInt("last_khz", 0).takeIf { it > 0 } ?: st.stockPresets.firstOrNull() ?: 87_500
@@ -331,6 +358,38 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     }
     /** PTY filter for seek/scan, same call the stock RdsDialog makes on a list pick. */
     override fun setPty(code: Int) = run { fw.call("switchPty", code) }
+    /** Draws the announcement over the running app; never while reversing (camera first) or without the overlay permission. */
+    private fun updateTaOverlay(on: Boolean) {
+        val reversing = runCatching { (ctx as HeadUnitApp).hub.reversing.value }.getOrDefault(false)
+        if (on && !reversing && Settings.canDrawOverlays(ctx)) TaOverlay.show(ctx) { cancelTa() } else TaOverlay.hide(ctx)
+    }
+
+    override fun setTaOverlay(on: Boolean) {
+        prefs.edit().putBoolean("ta_overlay", on).apply()
+        _state.update { it.copy(taOverlay = on) }
+    }
+
+    /** The stock radio app is installed and enabled, i.e. it still owns focus, session and its own TA window. */
+    private fun stockActive(): Boolean = runCatching {
+        val s = ctx.packageManager.getApplicationEnabledSetting(PKG)
+        s == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || s == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+    }.getOrDefault(false)
+
+    /** Plain media focus while the radio is on and fmam is disabled; with fmam alive its own focus is the one that counts. */
+    private fun grabFocus() {
+        if (focus != null || stockActive()) return
+        val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener { }
+            .build()
+        if (audioMgr?.requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = r
+    }
+
+    private fun dropFocus() {
+        focus?.let { audioMgr?.abandonAudioFocusRequest(it) }
+        focus = null
+    }
+
     override fun cancelTa() = run {
         _state.update { it.copy(taActive = false) }
         if (!fw.call("cancelTa")) fw.call("switchTa")
@@ -362,6 +421,12 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         scanSince = SystemClock.elapsedRealtime(); scanLastChange = scanSince
         touch { copy(scanning = true) }   // shown at once; the log or the idle check below ends it
         svc(7) { fw.call("scanAS") }
+    }
+    /** PS: the firmware plays each station briefly (RadioControl.autoScanPS); the spelling is not confirmed on the unit, both are tried. */
+    override fun previewScan() {
+        scanSince = SystemClock.elapsedRealtime(); scanLastChange = scanSince
+        touch { copy(scanning = true) }
+        run { if (!fw.call("autoScanPS")) fw.call("autoScanPs") }
     }
     override fun stopSeek() { touch { copy(scanning = false) }; run { fw.call("stopWork") } }
 

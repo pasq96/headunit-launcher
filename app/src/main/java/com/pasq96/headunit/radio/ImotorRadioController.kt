@@ -33,9 +33,10 @@ data class RadioState(
     val rds: Boolean = true,            // RDS decoding enabled
     val pty: Int = 0,                   // RDS programme type of the tuned station (0 = none)
     val taActive: Boolean = false,      // a traffic announcement is on air right now
+    val taOverlay: Boolean = false,     // show the announcement as a window over other apps
 )
 
-/** Commands to / state from the stock radio. Implementations must never take audio focus: the stock app owns the sound. */
+/** Commands to / state from the stock radio. The stock app owns the sound: focus is only taken when it is disabled. */
 interface ImotorRadioController {
     val state: StateFlow<RadioState>
     /** False when the radio only accepts next/previous station and band switch (no direct tuning, presets, AF/TA, mute). */
@@ -57,7 +58,10 @@ interface ImotorRadioController {
     fun toggleTa()
     fun toggleStereo()
     fun toggleLoc()
+    /** Auto store (AS): scans the band and stores the strongest stations. */
     fun autoScan()
+    /** Preview scan (PS): plays each station for a few seconds. */
+    fun previewScan() {}
     fun stopSeek()
     /** Starred stations, persisted by the controller. */
     val favorites: StateFlow<List<RadioFavorite>> get() = NO_FAVORITES
@@ -69,6 +73,8 @@ interface ImotorRadioController {
     fun setPty(code: Int) {}
     /** Dismisses the running traffic announcement. */
     fun cancelTa() {}
+    /** Whether a traffic announcement is also drawn over other apps (needs the overlay permission). */
+    fun setTaOverlay(on: Boolean) {}
     /** Opens the original radio app; false when none is installed. */
     fun openStockApp(): Boolean
 }

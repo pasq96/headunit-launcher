@@ -181,6 +181,7 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
             Chip("RDS", r.rds, accent, height = 48.dp) { vm.radio.toggleRds() }
             Chip(if (r.pty > 0) ptyNames.getOrElse(r.pty) { str(R.string.radio_pty) } else str(R.string.radio_pty), r.pty > 0, accent, height = 48.dp) { overlay = RadioOverlay.PTY }
             Chip("TP", r.tp, accent, height = 48.dp) {}
+            Chip(str(R.string.radio_ta_overlay), r.taOverlay, accent, height = 48.dp) { vm.radio.setTaOverlay(!r.taOverlay) }
         }
         if (tune) TunerBar(r.freqKhz, r.band, step, accent, if (stock.isNotEmpty()) stock else p.presets.filter { it > 0 }) { vm.radio.setFrequency(it) } else PositionBar(r.freqKhz, r.band, accent)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
@@ -189,7 +190,8 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
                 RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.step(false, step) }) { Glyph(G.STEP_DOWN, TextHi, 40.dp) }
                 // play / stop: always the accent colour and wider, so it cannot be mistaken for the grey step arrows
                 RadioBtn(Modifier.weight(1.4f), true, accent, { vm.radio.toggleMute() }) { Glyph(if (r.muted) G.PLAY else G.STOP, onAccent(accent), 44.dp) }
-                RadioBtn(Modifier.weight(1f), r.scanning, accent, { if (r.scanning) vm.radio.stopSeek() else vm.radio.autoScan() }) { Txt(if (r.scanning) "■" else "SCAN", 20, if (r.scanning) onAccent(accent) else TextHi, bold = true) }
+                RadioBtn(Modifier.weight(1f), r.scanning, accent, { if (r.scanning) vm.radio.stopSeek() else vm.radio.autoScan() }) { Txt(if (r.scanning) "■" else "AS", 20, if (r.scanning) onAccent(accent) else TextHi, bold = true) }
+                RadioBtn(Modifier.weight(1f), false, accent, { if (r.scanning) vm.radio.stopSeek() else vm.radio.previewScan() }) { Txt("PS", 20, TextHi, bold = true) }
                 RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.step(true, step) }) { Glyph(G.STEP_UP, TextHi, 40.dp) }
             }
             RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekUp() }) { Glyph(G.SEEK_UP, TextHi, 44.dp) }

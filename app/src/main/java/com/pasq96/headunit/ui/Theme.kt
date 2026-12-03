@@ -55,13 +55,15 @@ object Sp {
     val xs = 4.dp; val s = 8.dp; val m = 12.dp; val l = 16.dp; val xl = 24.dp; val xxl = 32.dp
     /** Minimum touch target. */
     val touch = 56.dp
+    /** Visual chip height (the hit area stays [touch]). */
+    val chip = 44.dp
 }
 
 /** Corner radii (dp); circles use CircleShape. */
 object Rad { val s = 12.dp; val m = 16.dp; val l = 24.dp }
 
 /** Icon sizes (dp). */
-object Ico { val s = 20.dp; val m = 28.dp; val l = 40.dp }
+object Ico { val s = 20.dp; val m = 28.dp; val l = 40.dp; /** Glyph inside a 56dp button. */ val btn = 32.dp }
 
 /** Motion durations (ms). */
 object Mo { const val fast = 120; const val base = 240; const val slow = 650 }

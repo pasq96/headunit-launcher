@@ -75,7 +75,7 @@ import com.pasq96.headunit.R
 
 @Composable
 fun Txt(
-    text: String, size: Int = 16, color: Color = TextHi, bold: Boolean = false,
+    text: String, size: Int = T.body.size, color: Color = TextHi, bold: Boolean = false,
     modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Unspecified,
 ) = BasicText(
     text, modifier,
@@ -96,7 +96,7 @@ enum class G { GRID, GAUGE, GEAR, SPLIT, SOLO_L, SOLO_R, PLAY, PAUSE, NEXT, PREV
     INFO, TRASH, STOP, DATA, REFRESH, PIN, NAV, MUSIC, THEME, GLOBE, LED, DOCK, RADIO, CLOCK, POWER, SHIELD, SUN, WARN, CHECK, SIZE, SWAP, WIFI, BT, HOTSPOT, EYE, EYE_OFF, UP, DOWN, DEV, PHONE, BACKSPACE, PERSON, HEART }
 
 @Composable
-fun Glyph(g: G, color: Color, size: Dp = 32.dp, desc: String? = null) =
+fun Glyph(g: G, color: Color, size: Dp = Ico.btn, desc: String? = null) =
     Canvas(if (desc == null) Modifier.size(size) else Modifier.size(size).semantics { contentDescription = desc }) { drawGlyph(g, color) }
 
 /** Cog outline in unit space (scaled at draw time): 8 trapezoid teeth around a body, centre hole cut with even-odd fill. */
@@ -258,7 +258,7 @@ private fun DrawScope.drawGlyph(g: G, c: Color) {
 }
 
 @Composable
-fun Labeled(label: String, icon: G?, color: Color, size: Int = T.body.size, bold: Boolean = false, glyph: Dp = 24.dp, modifier: Modifier = Modifier) =
+fun Labeled(label: String, icon: G?, color: Color, size: Int = T.body.size, bold: Boolean = false, glyph: Dp = Ico.s, modifier: Modifier = Modifier) =
     Row(modifier, Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
         if (icon != null) Glyph(icon, color, glyph)
         Txt(label, size, color, bold, Modifier.weight(1f, fill = false))
@@ -321,25 +321,29 @@ private fun G.descRes(): Int? = when (this) {
 
 /** Icon-only button; the description defaults from the glyph, pass [desc] to override. */
 @Composable
-fun GlyphButton(g: G, tint: Color, onClick: () -> Unit, size: Dp = Sp.touch, glyph: Dp = 32.dp, desc: String? = null) {
+fun GlyphButton(g: G, tint: Color, onClick: () -> Unit, size: Dp = Sp.touch, glyph: Dp = Ico.btn, desc: String? = null) {
     val d = desc ?: g.descRes()?.let { str(it) }
     Pressable(Modifier.size(maxOf(size, Sp.touch)).clip(RoundedCornerShape(Rad.s)), onClick, desc = d) { Glyph(g, tint, glyph) }
 }
 
 @Composable
-fun Chip(label: String, selected: Boolean, accent: Color, height: Dp = 44.dp, icon: G? = null, onClick: () -> Unit) =
+fun Chip(label: String, selected: Boolean, accent: Color, height: Dp = Sp.chip, icon: G? = null, onClick: () -> Unit) =
     Pressable(Modifier.height(maxOf(height, Sp.touch)), onClick, selected = selected) {
         Box(
-            Modifier.height(height).clip(RoundedCornerShape(Rad.l)).background(if (selected) accent else Surface2).padding(horizontal = 18.dp),
+            Modifier.height(height).clip(RoundedCornerShape(Rad.l)).background(if (selected) accent else Surface2).padding(horizontal = Sp.l),
             Alignment.Center,
-        ) { Labeled(label, icon, if (selected) onAccent(accent) else TextHi, 16, selected, Ico.s) }
+        ) { Labeled(label, icon, if (selected) onAccent(accent) else TextHi, T.body.size, selected, Ico.s) }
     }
+
+/** Colour tile: 48dp ring + 32dp dot inside the 56dp hit area. */
+private val SwatchRing = Sp.touch - Sp.s
+private val SwatchDot = Sp.xxl
 
 @Composable
 fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) =
     Pressable(Modifier.size(Sp.touch), onClick, selected = selected) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(if (selected) TextHi else Surface2), Alignment.Center) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(color))
+        Box(Modifier.size(SwatchRing).clip(CircleShape).background(if (selected) TextHi else Surface2), Alignment.Center) {
+            Box(Modifier.size(SwatchDot).clip(CircleShape).background(color))
         }
     }
 
@@ -347,14 +351,18 @@ fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) =
 @Composable
 fun RainbowSwatch(selected: Boolean, custom: Color, onClick: () -> Unit) =
     Pressable(Modifier.size(Sp.touch), onClick, selected = selected) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(if (selected) TextHi else Surface2), Alignment.Center) {
+        Box(Modifier.size(SwatchRing).clip(CircleShape).background(if (selected) TextHi else Surface2), Alignment.Center) {
             Box(
-                Modifier.size(32.dp).clip(CircleShape)
+                Modifier.size(SwatchDot).clip(CircleShape)
                     .background(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red))),
                 Alignment.Center,
-            ) { if (selected) Box(Modifier.size(14.dp).clip(CircleShape).background(custom)) }
+            ) { if (selected) Box(Modifier.size(Sp.m).clip(CircleShape).background(custom)) }
         }
     }
+
+private val SwitchW = 52.dp
+private val SwitchH = 28.dp
+private val SwitchPad = 3.dp
 
 @Composable
 fun ToggleRow(label: String, checked: Boolean, accent: Color, icon: G? = null, hint: String? = null, onChange: (Boolean) -> Unit) {
@@ -362,32 +370,37 @@ fun ToggleRow(label: String, checked: Boolean, accent: Color, icon: G? = null, h
     Row(
         Modifier.fillMaxWidth().heightIn(min = Sp.touch).then(rememberPressFx(src))
             .toggleable(value = checked, interactionSource = src, indication = null, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 6.dp),
+            .padding(vertical = Sp.xs),
         Arrangement.SpaceBetween, Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = Sp.l)) {
-            Labeled(label, icon, TextHi, 16)
-            if (hint != null) Txt(hint, T.caption, TextLo, modifier = Modifier.padding(top = 2.dp), maxLines = 2)
+            Labeled(label, icon, TextHi)
+            if (hint != null) Txt(hint, T.caption, TextLo, modifier = Modifier.padding(top = Sp.xs), maxLines = 2)
         }
         Box(
-            Modifier.width(52.dp).height(28.dp).clip(CircleShape).background(if (checked) accent else Surface2).padding(3.dp),
+            Modifier.size(SwitchW, SwitchH).clip(CircleShape).background(if (checked) accent else Surface2).padding(SwitchPad),
             if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-        ) { Box(Modifier.size(22.dp).clip(CircleShape).background(TextHi)) }
+        ) { Box(Modifier.size(SwitchH - SwitchPad * 2).clip(CircleShape).background(TextHi)) }
     }
 }
+
+private val StepValueW = 76.dp
 
 @Composable
 fun StepRow(label: String, value: String, accent: Color, onMinus: () -> Unit, onPlus: () -> Unit, icon: G? = null) =
     Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Labeled(label, icon, TextHi, 16, modifier = Modifier.weight(1f).padding(end = Sp.m))
+        Labeled(label, icon, TextHi, modifier = Modifier.weight(1f).padding(end = Sp.m))
         StepBtn("−", onMinus)
-        Txt(value, 17, accent, bold = true, modifier = Modifier.width(76.dp), align = TextAlign.Center)
+        Txt(value, T.bodyStrong, accent, Modifier.width(StepValueW), align = TextAlign.Center)
         StepBtn("+", onPlus)
     }
 
 @Composable
 private fun StepBtn(s: String, onClick: () -> Unit) =
-    Pressable(Modifier.size(Sp.touch).clip(RoundedCornerShape(Rad.s)).background(Surface2), onClick) { Txt(s, 22, bold = true) }
+    Pressable(Modifier.size(Sp.touch).clip(RoundedCornerShape(Rad.s)).background(Surface2), onClick) { Txt(s, T.title) }
+
+private val SliderTrack = 4.dp
+private val SliderThumb = 9.dp
 
 @Composable
 fun SimpleSlider(value: Float, accent: Color, onChange: (Float) -> Unit, onDone: () -> Unit = {}) {
@@ -404,19 +417,19 @@ fun SimpleSlider(value: Float, accent: Color, onChange: (Float) -> Unit, onDone:
         val track = Surface2
         Canvas(Modifier.fillMaxWidth().height(Sp.touch)) {
             val y = size.height / 2; val x = size.width * value.coerceIn(0f, 1f)
-            val tw = 4.dp.toPx()
+            val tw = SliderTrack.toPx()
             drawLine(track, Offset(0f, y), Offset(size.width, y), tw, StrokeCap.Round)
             drawLine(accent, Offset(0f, y), Offset(x, y), tw, StrokeCap.Round)
-            drawCircle(accent, 9.dp.toPx(), Offset(x, y))
+            drawCircle(accent, SliderThumb.toPx(), Offset(x, y))
         }
     }
 }
 
 @Composable
 fun Section(title: String, accent: Color, icon: G? = null, content: @Composable () -> Unit) =
-    Column(Modifier.fillMaxWidth().padding(bottom = Sp.l).clip(RoundedCornerShape(Rad.m)).background(Surface2.copy(alpha = 0.4f)).padding(Sp.l)) {
-        Labeled(title.uppercase(), icon, accent, T.section.size, T.section.bold, 18.dp)
-        Spacer(Modifier.height(4.dp))
+    Column(Modifier.fillMaxWidth().padding(bottom = Sp.l).clip(RoundedCornerShape(Rad.m)).background(Bg).padding(Sp.l)) {
+        Labeled(title.uppercase(), icon, accent, T.section.size, T.section.bold, Ico.s)
+        Spacer(Modifier.height(Sp.xs))
         content()
     }
 
@@ -432,7 +445,7 @@ fun Button(label: String, accent: Color, onClick: () -> Unit, modifier: Modifier
     Pressable(
         modifier.height(Sp.touch).alpha(if (enabled) 1f else 0.5f).clip(RoundedCornerShape(Rad.l)).background(if (primary) accent else Surface2),
         onClick, enabled = enabled,
-    ) { Labeled(label, icon, fg, 16, true, Ico.s, Modifier.padding(horizontal = Sp.xl)) }
+    ) { Labeled(label, icon, fg, T.bodyStrong.size, T.bodyStrong.bold, Ico.s, Modifier.padding(horizontal = Sp.xl)) }
 }
 
 /** Centered icon + message with an optional action slot (usually a [Button]). */

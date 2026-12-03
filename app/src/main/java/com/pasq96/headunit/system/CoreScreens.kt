@@ -1,6 +1,7 @@
 package com.pasq96.headunit.system
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -144,4 +145,48 @@ private fun StockRow(r: StockApps.Row, accent: Color, busy: Boolean, asking: Boo
             } else Button(str(R.string.core_stock_disable), accent, onAsk, enabled = !busy, style = BtnStyle.Secondary)
         }
     }
+}
+
+/** Every Android settings page in one place, plus the shell one-shots, so nothing depends on a hidden menu or a typed command. */
+@Composable
+internal fun SettingsScreen(vm: LauncherHub, accent: Color) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var main by remember { mutableStateOf<List<AllSettings.Entry>>(emptyList()) }
+    var all by remember { mutableStateOf<List<AllSettings.Entry>>(emptyList()) }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { main = AllSettings.main(ctx); all = AllSettings.discovered(ctx) } }
+
+    fun run(block: () -> Boolean) = scope.launch { busy = true; result = withContext(Dispatchers.IO) { block() }; busy = false }
+    fun open(e: AllSettings.Entry) = scope.launch { vm.closeOverlays(); result = withContext(Dispatchers.IO) { AllSettings.open(ctx, e) }.takeIf { !it } }
+
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        Column(Modifier.fillMaxSize().padding(Sp.xl), Arrangement.spacedBy(Sp.l)) {
+            ScreenHeader(str(R.string.set_title), G.GEAR, { vm.screen = null })
+            result?.let { Banner(if (it) BannerKind.OK else BannerKind.WARN, str(if (it) R.string.set_ok else R.string.set_fail)) }
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Sp.m)) {
+                item { Txt(str(R.string.set_quick), T.bodyStrong, TextLo) }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Sp.m)) {
+                        Button(str(R.string.set_dark), accent, { run { AllSettings.forceDark(ctx) } }, enabled = !busy, style = BtnStyle.Secondary)
+                        Button(str(R.string.set_grant), accent, { run { AllSettings.grantSystemAccess(ctx) } }, enabled = !busy, style = BtnStyle.Secondary)
+                        Button(str(R.string.set_dev), accent, { run { AllSettings.enableDeveloper(ctx) } }, enabled = !busy, style = BtnStyle.Secondary)
+                    }
+                }
+                item { Txt(str(R.string.set_main), T.bodyStrong, TextLo) }
+                items(main, key = { "m" + it.label }) { SettingsRow(it) { e -> open(e) } }
+                item { Txt(str(R.string.set_all), T.bodyStrong, TextLo) }
+                items(all, key = { "a" + it.label }) { SettingsRow(it) { e -> open(e) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(e: AllSettings.Entry, onOpen: (AllSettings.Entry) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.m)).background(Surface2).clickable { onOpen(e) }.padding(Sp.l),
+        Arrangement.spacedBy(Sp.l), Alignment.CenterVertically,
+    ) { Txt(e.label, T.body, TextHi, Modifier.weight(1f)) }
 }

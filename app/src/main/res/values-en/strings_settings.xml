@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_title">Android settings</string>
+    <string name="set_quick">Quick actions</string>
+    <string name="set_dark">Force dark theme</string>
+    <string name="set_grant">Grant system permissions</string>
+    <string name="set_dev">Enable developer options</string>
+    <string name="set_main">Main</string>
+    <string name="set_all">All system screens</string>
+    <string name="set_ok">Done</string>
+    <string name="set_fail">Failed: check that wireless debugging is on</string>
+</resources>

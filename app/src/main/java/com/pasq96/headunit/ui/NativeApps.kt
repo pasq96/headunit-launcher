@@ -18,6 +18,7 @@ enum class NativeApp(val label: Int, val glyph: G, val stock: Set<String>) {
     LINK(R.string.core_link_title, G.GLOBE, setOf("com.imotor.phoneconnect")),               // hidden only when a mirroring mode exists
     TOOLS(R.string.tools_title, G.GAUGE, emptySet()),
     STOCK(R.string.core_stock_title, G.SHIELD, emptySet()),
+    SETTINGS(R.string.set_title, G.GEAR, emptySet()),
 }
 
 /** Screens with a drawer entry; their stock twins are hidden when "hide stock apps" is on. */
@@ -47,5 +48,6 @@ internal fun NativeScreen(vm: LauncherHub, app: NativeApp, accent: Color) {
         NativeApp.TOOLS -> ToolsScreen(vm, accent)
         NativeApp.LINK -> LinkScreen(vm, accent)
         NativeApp.STOCK -> StockScreen(vm, accent)
+        NativeApp.SETTINGS -> com.pasq96.headunit.system.SettingsScreen(vm, accent)
     }
 }

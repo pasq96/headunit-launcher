@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,6 +47,12 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+
+private val Hairline2 = 2.dp
+private val MaxDigitW = 130.dp
+
+/** Day marker: display only (the grid is not interactive), so no touch target applies. */
+private val DayCell = Sp.touch - Sp.s
 
 /** Flip clock + big date + month calendar, opened by tapping the clock in the dock. */
 @Composable
@@ -65,20 +72,20 @@ internal fun ClockScreen(vm: LauncherHub, accent: Color) {
     Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) {
         Row(Modifier.fillMaxSize().padding(horizontal = Sp.xxl, vertical = Sp.xl), Arrangement.spacedBy(Sp.xxl)) {
             BoxWithConstraints(Modifier.weight(1.15f).fillMaxHeight()) {
-                val w = minOf((maxWidth - 70.dp) / 4.4f, (maxHeight * 0.44f) / 1.4f, 130.dp)
+                val w = minOf((maxWidth - Sp.xxl * 2) / 4.4f, (maxHeight * 0.44f) / 1.4f, MaxDigitW)
                 val h = w * 1.4f
                 Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Sp.s), verticalAlignment = Alignment.CenterVertically) {
                         FlipDigit(hh.substring(0, 1), w, h); FlipDigit(hh.substring(1, 2), w, h)
                         Txt(":", (h.value * 0.6f).toInt(), accent, bold = true, modifier = Modifier.width(w * 0.3f), align = TextAlign.Center)
                         FlipDigit(mm.substring(0, 1), w, h); FlipDigit(mm.substring(1, 2), w, h)
-                        if (!p.clock24h) Txt(ampm, 20, TextLo, bold = true, modifier = Modifier.padding(start = 6.dp))
+                        if (!p.clock24h) Txt(ampm, T.value, TextLo, Modifier.padding(start = Sp.s))
                     }
-                    Txt(day, (h.value * 0.34f).toInt(), accent, bold = true, modifier = Modifier.padding(top = 28.dp))
+                    Txt(day, (h.value * 0.34f).toInt(), accent, bold = true, modifier = Modifier.padding(top = Sp.xl))
                     Txt(full, (h.value * 0.22f).toInt(), TextHi)
                 }
             }
-            MonthCalendar(loc, accent, Modifier.weight(1f).fillMaxHeight().padding(top = 52.dp))
+            MonthCalendar(loc, accent, Modifier.weight(1f).fillMaxHeight().padding(top = Sp.touch))
         }
         Box(Modifier.align(Alignment.TopEnd).padding(top = Sp.m, end = Sp.xl)) { GlyphButton(G.CLOSE, TextHi, close) }
     }
@@ -94,25 +101,25 @@ private fun FlipDigit(d: String, w: Dp, h: Dp) {
     var old by remember { mutableStateOf(d) }
     val t = remember { Animatable(1f) }
     LaunchedEffect(d) {
-        if (d != cur) { old = cur; cur = d; t.snapTo(0f); t.animateTo(1f, tween(650)) }
+        if (d != cur) { old = cur; cur = d; t.snapTo(0f); t.animateTo(1f, tween(Mo.slow)) }
     }
-    val p = t.value
-    val cam = 14f * androidx.compose.ui.platform.LocalDensity.current.density
+    val cam = 14f * LocalDensity.current.density
+    // t is read in the layer blocks only: a frame redraws the flaps, it never recomposes them.
+    // Static halves: new top, old bottom. Upper flap (old top) folds down during t<0.5; lower flap (new bottom) falls over the old one after that and stays as the bottom half.
     Box(Modifier.size(w, h)) {
         Column {
             Half(cur, true, w, h)
-            Half(if (p < 1f) old else cur, false, w, h)
+            Half(old, false, w, h)
         }
-        if (p < 0.5f) {
-            Half(old, true, w, h, Modifier.align(Alignment.TopCenter).graphicsLayer {
-                rotationX = -180f * p; transformOrigin = TransformOrigin(0.5f, 1f); cameraDistance = cam
-            })
-        } else if (p < 1f) {
-            Half(cur, false, w, h, Modifier.align(Alignment.BottomCenter).graphicsLayer {
-                rotationX = 180f * (1f - p); transformOrigin = TransformOrigin(0.5f, 0f); cameraDistance = cam
-            })
-        }
-        Box(Modifier.fillMaxWidth().height(2.dp).align(Alignment.Center).background(Color.Black.copy(alpha = 0.55f)))
+        Half(old, true, w, h, Modifier.align(Alignment.TopCenter).graphicsLayer {
+            alpha = if (t.value < 0.5f) 1f else 0f
+            rotationX = -180f * t.value; transformOrigin = TransformOrigin(0.5f, 1f); cameraDistance = cam
+        })
+        Half(cur, false, w, h, Modifier.align(Alignment.BottomCenter).graphicsLayer {
+            alpha = if (t.value < 0.5f) 0f else 1f
+            rotationX = 180f * (1f - t.value); transformOrigin = TransformOrigin(0.5f, 0f); cameraDistance = cam
+        })
+        Box(Modifier.fillMaxWidth().height(Hairline2).align(Alignment.Center).background(Color.Black.copy(alpha = 0.55f)))
     }
 }
 
@@ -151,8 +158,8 @@ private fun MonthCalendar(loc: Locale, accent: Color, modifier: Modifier) {
             GlyphButton(G.PREV, TextHi, { off-- })
             GlyphButton(G.NEXT, TextHi, { off++ })
         }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp)) {
-            names.forEach { Txt(it, 14, TextLo, bold = true, modifier = Modifier.weight(1f), align = TextAlign.Center) }
+        Row(Modifier.fillMaxWidth().padding(top = Sp.s, bottom = Sp.xs)) {
+            names.forEach { Txt(it, T.section, TextLo, Modifier.weight(1f), align = TextAlign.Center) }
         }
         for (r in 0 until 6) Row(Modifier.fillMaxWidth().weight(1f)) {
             for (c in 0 until 7) {
@@ -160,8 +167,8 @@ private fun MonthCalendar(loc: Locale, accent: Color, modifier: Modifier) {
                 val mark = isNow && n == today.get(Calendar.DAY_OF_MONTH)
                 Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
                     if (n in 1..days) {
-                        Box(Modifier.size(42.dp).clip(CircleShape).background(if (mark) accent else Color.Transparent), Alignment.Center) {
-                            Txt("$n", 19, if (mark) onAccent(accent) else TextHi, bold = mark)
+                        Box(Modifier.size(DayCell).clip(CircleShape).background(if (mark) accent else Color.Transparent), Alignment.Center) {
+                            Txt("$n", if (mark) T.bodyStrong else T.body, if (mark) onAccent(accent) else TextHi)
                         }
                     }
                 }

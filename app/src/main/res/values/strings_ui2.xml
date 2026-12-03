@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_prev">Precedente</string>
+    <string name="a11y_next">Successivo</string>
+    <string name="a11y_play">Riproduci</string>
+    <string name="a11y_pause">Pausa</string>
+    <string name="a11y_up">Su</string>
+    <string name="a11y_down">Giù</string>
+    <string name="a11y_show">Mostra</string>
+    <string name="a11y_hide">Nascondi</string>
+    <string name="a11y_panels">Cambia pannelli</string>
+    <string name="a11y_favourite">Preferito</string>
+    <string name="a11y_equalizer">Equalizzatore</string>
+    <string name="a11y_shuffle">Casuale</string>
+    <string name="a11y_repeat">Ripeti</string>
+    <string name="a11y_refresh">Aggiorna</string>
+    <string name="a11y_radio">Radio</string>
+    <string name="a11y_delete">Elimina</string>
+    <string name="a11y_seek_up">Cerca avanti</string>
+    <string name="a11y_seek_down">Cerca indietro</string>
+    <string name="a11y_step_up">Un passo avanti</string>
+    <string name="a11y_step_down">Un passo indietro</string>
+    <string name="a11y_settings">Impostazioni</string>
+    <string name="a11y_apps">App</string>
+    <string name="a11y_info">Informazioni</string>
+    <string name="veh_reverse">Retromarcia</string>
+    <string name="veh_acc">ACC</string>
+    <string name="veh_ill">ILL</string>
+    <string name="veh_brake">Freno a mano</string>
+    <string name="veh_on">attivo</string>
+    <string name="veh_off">inattivo</string>
+    <string name="veh_unknown">n/d</string>
+</resources>

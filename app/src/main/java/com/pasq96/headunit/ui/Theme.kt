@@ -38,12 +38,13 @@ val TextLo: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.l
 
 val OnAccent = Color(0xFF0B0F14)
 
-/** Readable text colour on top of an accent fill: dark on light accents, white on dark ones. */
-fun onAccent(c: Color): Color = if (c.luminance() > 0.4f) OnAccent else Color.White
+/** Readable text colour on an accent fill: 0.19 luminance is where dark and white text have equal contrast. */
+fun onAccent(c: Color): Color = if (c.luminance() > 0.19f) OnAccent else Color.White
 
-val Warn: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFFC62828) else Color(0xFFFF5252)
+// Status colours: >= 4.5:1 on Bg, Surface and Surface2 in both themes (WCAG 2.x).
+val Warn: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFFBC2323) else Color(0xFFFF6B6B)
 
-val Ok: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFF2E7D32) else Color(0xFF66BB6A)
+val Ok: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFF276B2B) else Color(0xFF66BB6A)
 val Info: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current === LightPalette) Color(0xFF1565C0) else Color(0xFF64B5F6)
 val Divider: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.lo.copy(alpha = 0.3f)
 
@@ -54,13 +55,15 @@ object Sp {
     val xs = 4.dp; val s = 8.dp; val m = 12.dp; val l = 16.dp; val xl = 24.dp; val xxl = 32.dp
     /** Minimum touch target. */
     val touch = 56.dp
+    /** Visual chip height (the hit area stays [touch]). */
+    val chip = 44.dp
 }
 
 /** Corner radii (dp); circles use CircleShape. */
 object Rad { val s = 12.dp; val m = 16.dp; val l = 24.dp }
 
 /** Icon sizes (dp). */
-object Ico { val s = 20.dp; val m = 28.dp; val l = 40.dp }
+object Ico { val s = 20.dp; val m = 28.dp; val l = 40.dp; /** Glyph inside a 56dp button. */ val btn = 32.dp }
 
 /** Motion durations (ms). */
 object Mo { const val fast = 120; const val base = 240; const val slow = 650 }
@@ -77,6 +80,7 @@ object T {
     val section = TextSpec(14, true)
     val value = TextSpec(20, true)
     val title = TextSpec(22, true)
+    val headline = TextSpec(26, true)
     val display = TextSpec(34, true)
 }
 

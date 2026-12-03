@@ -88,7 +88,7 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
         pendingNumber?.let { number = it; tab = PhoneTab.KEYPAD; PhoneData.offerNumber(null) }
         if (pendingRecents) { tab = PhoneTab.RECENTS; PhoneData.offerRecents(false) }
     }
-    val call = { n: String -> if (n.isNotBlank()) failed = !PhoneData.dial(ctx, n.trim()) }
+    val call = { n: String -> if (n.isNotBlank()) { failed = !PhoneData.dial(ctx, n.trim()) }; Unit }
     // empty keypad: the call key recalls the last dialled number into the field, the next press dials it
     val redial = { scope.launch { val n = withContext(Dispatchers.IO) { PhoneData.lastOutgoing(ctx) }; if (n == null) { noLast = true } else { number = n } }; Unit }
     val toggleStar = { c: Contact -> scope.launch { withContext(Dispatchers.IO) { PhoneData.setStarred(ctx, c.id, !c.starred); contacts = PhoneData.contacts(ctx) } }; Unit }

@@ -13,6 +13,10 @@ import com.pasq96.headunit.ui.HeadUnitTheme
 
 /** Full-screen call UI started by [CallService]; closes itself when the last call ends. */
 class InCallActivity : ComponentActivity() {
+    override fun onStart() { super.onStart(); CallHub.setUiShown(true) }
+
+    override fun onStop() { CallHub.setUiShown(false); super.onStop() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val hub = (application as HeadUnitApp).hub

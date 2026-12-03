@@ -1,6 +1,18 @@
 package com.pasq96.headunit.ui
 
 import android.content.Intent
+import android.view.KeyEvent as AKey
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.pasq96.headunit.phone.PhoneSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class PhoneTab(val label: Int, val icon: G) { KEYPAD(R.string.phone_keypad, G.GRID), CONTACTS(R.string.phone_contacts, G.PERSON), RECENTS(R.string.phone_recents, G.CLOCK), FAVORITES(R.string.phone_favorites, G.HEART) }
+private enum class PhoneTab(val label: Int, val icon: G) { KEYPAD(R.string.phone_keypad, G.GRID), CONTACTS(R.string.phone_contacts, G.PERSON), RECENTS(R.string.phone_recents, G.CLOCK), FAVORITES(R.string.phone_favorites, G.HEART), SETTINGS(R.string.phone_settings, G.GEAR) }
 
 /** Bluetooth phone: keypad, call log and contacts (PBAP sync) in one full-screen app; calls ride on HFP through Telecom. */
 @Composable
@@ -65,8 +77,10 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
     var recents by remember { mutableStateOf<List<CallEntry>>(emptyList()) }
     val ok = remember(vm.phoneTick) { PhoneData.granted(ctx) }
     var failed by remember { mutableStateOf(false) }
-    var syncing by remember { mutableStateOf(false) }
-    var syncFailed by remember { mutableStateOf(false) }
+    val syncSt by PhoneData.sync.collectAsStateWithLifecycle()
+    val missed by PhoneData.missed.collectAsStateWithLifecycle()
+    var detail by remember { mutableStateOf<List<Contact>?>(null) }
+    val keys = remember { FocusRequester() }
     var noLast by remember { mutableStateOf(false) }
     var onlyMissed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -76,13 +90,17 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
     val canRole = remember(tab) { DialerRole.available(ctx) && !DialerRole.held(ctx) }
     LaunchedEffect(ok, tab) {
         if (!ok) return@LaunchedEffect
-        withContext(Dispatchers.IO) { contacts = PhoneData.contacts(ctx); recents = PhoneData.recents(ctx) }
+        withContext(Dispatchers.IO) { contacts = PhoneData.contacts(ctx); recents = PhoneData.recents(ctx); PhoneData.refreshMissed(ctx) }
         // unread rows stay highlighted for this visit, then the log is marked as read
         if (tab == PhoneTab.RECENTS && recents.any { it.unread }) {
             delay(1_500)
             withContext(Dispatchers.IO) { PhoneData.markRead(ctx) }
         }
     }
+    // contacts appear while the phonebook is still downloading
+    LaunchedEffect(syncSt.count) { if (ok && syncSt.running) withContext(Dispatchers.IO) { contacts = PhoneData.contacts(ctx) } }
+    // hardware number keys go to the keypad: it holds the focus while visible
+    LaunchedEffect(tab) { if (tab == PhoneTab.KEYPAD) runCatching { keys.requestFocus() } }
     // a DIAL / VIEW-calls intent routed here by DialActivity
     LaunchedEffect(pendingNumber, pendingRecents) {
         pendingNumber?.let { number = it; tab = PhoneTab.KEYPAD; PhoneData.offerNumber(null) }
@@ -91,16 +109,30 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
     val call = { n: String -> if (n.isNotBlank()) { failed = !PhoneData.dial(ctx, n.trim()) }; Unit }
     // empty keypad: the call key recalls the last dialled number into the field, the next press dials it
     val redial = { scope.launch { val n = withContext(Dispatchers.IO) { PhoneData.lastOutgoing(ctx) }; if (n == null) { noLast = true } else { number = n } }; Unit }
+    val startSync = { if (!syncSt.running) { scope.launch { PhoneData.sync(ctx); withContext(Dispatchers.IO) { contacts = PhoneData.contacts(ctx) } } }; Unit }
+    val onKey = { e: KeyEvent ->
+        val k = e.nativeKeyEvent.keyCode
+        if (tab != PhoneTab.KEYPAD || e.type != KeyEventType.KeyDown) false
+        else when {
+            k in AKey.KEYCODE_0..AKey.KEYCODE_9 -> { number += ('0' + (k - AKey.KEYCODE_0)); noLast = false; true }
+            k == AKey.KEYCODE_STAR -> { number += "*"; true }
+            k == AKey.KEYCODE_POUND -> { number += "#"; true }
+            k == AKey.KEYCODE_DEL -> { number = number.dropLast(1); true }
+            k == AKey.KEYCODE_CALL || k == AKey.KEYCODE_ENTER -> { if (number.isBlank()) redial() else call(number); true }
+            else -> false
+        }
+    }
     val toggleStar = { c: Contact -> scope.launch { withContext(Dispatchers.IO) { PhoneData.setStarred(ctx, c.id, !c.starred); contacts = PhoneData.contacts(ctx) } }; Unit }
 
     NativeFrame(vm, str(R.string.app_phone)) {
-      Row(Modifier.fillMaxSize().padding(top = 8.dp), Arrangement.spacedBy(20.dp)) {
+      Row(Modifier.fillMaxSize().padding(top = 8.dp).focusRequester(keys).focusable().onPreviewKeyEvent(onKey), Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(170.dp).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
             PhoneTab.entries.forEach { t ->
                 val fg = if (tab == t) onAccent(accent) else TextHi
-                Row(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(14.dp)).background(if (tab == t) accent else Surface2).clickable { tab = t }.padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(14.dp)).background(if (tab == t) accent else Surface2).clickable { tab = t; detail = null }.padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Glyph(t.icon, fg, 26.dp)
-                    Txt(str(t.label), 17, fg, bold = tab == t)
+                    Box(Modifier.weight(1f)) { Txt(str(t.label), 17, fg, bold = tab == t) }
+                    if (t == PhoneTab.RECENTS && missed > 0) Box(Modifier.size(26.dp).clip(CircleShape).background(Warn), Alignment.Center) { Txt(if (missed > 9) "9+" else "$missed", 14, Color.White, bold = true) }
                 }
             }
         }
@@ -132,7 +164,8 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
         }
         if (failed) Txt(str(R.string.phone_call_fail), 14, Warn)
         if (noLast) Txt(str(R.string.phone_call_last_none), 14, Warn)
-        if (syncFailed) Txt(str(R.string.phone_sync_failed), 14, Warn)
+        if (syncSt.failed) Txt(str(R.string.phone_sync_failed), 14, Warn)
+        if (syncSt.running) Txt(str(R.string.phone_syncing_n, syncSt.count), 14, accent, bold = true)
         when (tab) {
             PhoneTab.KEYPAD -> Keypad(number, accent, { number = it; noLast = false }, { if (number.isBlank()) redial() else call(number) })
             PhoneTab.RECENTS -> Column(Modifier.fillMaxSize()) {
@@ -145,26 +178,31 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
                     items(shownRecents) { e -> RecentRow(e, accent) { call(e.number) } }
                 }
             }
+            PhoneTab.SETTINGS -> PhoneOptionsPane(accent)
             PhoneTab.CONTACTS, PhoneTab.FAVORITES -> Column(Modifier.fillMaxSize()) {
                 val fav = tab == PhoneTab.FAVORITES
+                val open = detail
+                if (open != null) {
+                    ContactDetail(open, accent, { detail = null }) { call(it) }
+                    return@Column
+                }
                 if (!fav) Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(Surface2).padding(horizontal = 20.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         if (query.isEmpty()) Txt(str(R.string.phone_search), 17, TextLo)
                         BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(color = TextHi, fontSize = 17.sp), cursorBrush = SolidColor(accent), modifier = Modifier.fillMaxWidth())
                     }
                     if (query.isNotEmpty()) Box(Modifier.clickable { query = "" }.padding(4.dp)) { Glyph(G.CLOSE, TextLo, 22.dp) }
+                    GlyphButton(G.REFRESH, TextLo, startSync, size = 44.dp, glyph = 26.dp, desc = str(R.string.phone_sync))
                 }
-                val shown = contacts.filter { (!fav || it.starred) && (query.isBlank() || it.name.contains(query, true) || it.number.contains(query)) }
-                if (shown.isEmpty()) Empty(str(if (fav) R.string.phone_no_favs else R.string.phone_no_contacts), if (fav) null else str(if (syncing) R.string.phone_syncing else R.string.phone_sync)) {
-                    if (!syncing) scope.launch {
-                        syncing = true
-                        syncFailed = false
-                        val done = withContext(Dispatchers.IO) { PhoneData.syncPhonebook(ctx).also { delay(4000); contacts = PhoneData.contacts(ctx) } }
-                        syncing = false
-                        syncFailed = !done
+                // the provider returns one row per number: group them back into one entry per contact
+                val groups = remember(contacts) { contacts.groupBy { it.id }.values.toList() }
+                val shown = groups.filter { g -> (!fav || g[0].starred) && (query.isBlank() || g[0].name.contains(query, true) || g.any { it.number.contains(query) }) }
+                if (shown.isEmpty()) Empty(str(if (fav) R.string.phone_no_favs else R.string.phone_no_contacts), if (fav) null else str(if (syncSt.running) R.string.phone_syncing else R.string.phone_sync), startSync)
+                else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
+                    items(shown, key = { it[0].id }) { g ->
+                        val sub = g[0].number + if (g.size > 1) "  +${g.size - 1}" else ""
+                        ContactRow(g[0].name, sub, g[0].starred, accent, { toggleStar(g[0]) }) { if (g.size == 1) call(g[0].number) else detail = g }
                     }
-                } else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
-                    items(shown) { c -> ContactRow(c.name, c.number, c.starred, accent, { toggleStar(c) }) { call(c.number) } }
                 }
             }
         }
@@ -236,5 +274,55 @@ private fun Keypad(number: String, accent: Color, onChange: (String) -> Unit, on
                 Glyph(G.PHONE, onAccent(accent), 56.dp)
             }
         }
+    }
+}
+
+/** All the numbers of one contact, each with its type label: tap dials it. */
+@Composable
+private fun ContactDetail(group: List<Contact>, accent: Color, onBack: () -> Unit, onCall: (String) -> Unit) {
+    Column(Modifier.fillMaxSize(), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            GlyphButton(G.CHEV_L, TextHi, onBack)
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Surface2), Alignment.Center) { Txt(group[0].name.take(1).uppercase(), 22, accent, bold = true) }
+            Box(Modifier.weight(1f)) { Txt(group[0].name, 26, TextHi, bold = true) }
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(group) { c ->
+                Row(Modifier.fillMaxWidth().height(68.dp).clickable { onCall(c.number) }.padding(horizontal = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(c.number, 22, TextHi, bold = true)
+                        if (c.label.isNotBlank()) Txt(c.label, 14, TextLo)
+                    }
+                    Glyph(G.PHONE, accent, 28.dp)
+                }
+            }
+        }
+    }
+}
+
+private val AUTO_ANSWER_STEPS = listOf(0, 3, 5, 8, 10, 15, 20, 30)
+
+/** Call options: auto-answer delay, decline with a text message, floating call window. */
+@Composable
+private fun PhoneOptionsPane(accent: Color) {
+    val ctx = LocalContext.current
+    val o by PhoneSettings.state.collectAsStateWithLifecycle()
+    val canOverlay = remember(o.floatWindow) { Settings.canDrawOverlays(ctx) }
+    val at = AUTO_ANSWER_STEPS.indexOf(o.autoAnswerSec).coerceAtLeast(0)
+    Column(Modifier.fillMaxSize().padding(top = 4.dp), Arrangement.spacedBy(6.dp)) {
+        StepRow(
+            str(R.string.phone_opt_autoanswer), if (o.autoAnswerSec == 0) str(R.string.phone_opt_off) else "${o.autoAnswerSec} s", accent,
+            { PhoneSettings.update(ctx) { copy(autoAnswerSec = AUTO_ANSWER_STEPS[(at - 1).coerceAtLeast(0)]) } },
+            { PhoneSettings.update(ctx) { copy(autoAnswerSec = AUTO_ANSWER_STEPS[(at + 1).coerceAtMost(AUTO_ANSWER_STEPS.size - 1)]) } },
+        )
+        ToggleRow(str(R.string.phone_opt_reject_sms), o.rejectSms, accent, hint = str(R.string.phone_opt_reject_sms_hint)) { on -> PhoneSettings.update(ctx) { copy(rejectSms = on) } }
+        if (o.rejectSms) Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(Surface2).padding(horizontal = 16.dp), Alignment.CenterStart) {
+            if (o.rejectText.isEmpty()) Txt(str(R.string.phone_opt_reject_text), 16, TextLo)
+            BasicTextField(o.rejectText, { t -> PhoneSettings.update(ctx) { copy(rejectText = t.take(120)) } }, singleLine = true, textStyle = TextStyle(color = TextHi, fontSize = 17.sp), cursorBrush = SolidColor(accent), modifier = Modifier.fillMaxWidth())
+        }
+        ToggleRow(str(R.string.phone_opt_float), o.floatWindow, accent, hint = str(R.string.phone_opt_float_hint)) { on -> PhoneSettings.update(ctx) { copy(floatWindow = on) } }
+        if (o.floatWindow && !canOverlay) Banner(BannerKind.WARN, str(R.string.phone_opt_float_perm), action = {
+            Button(str(R.string.phone_opt_grant), accent, { ctx.openOutside(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) })
+        })
     }
 }

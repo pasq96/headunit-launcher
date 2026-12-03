@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_missed_title">Chiamata persa</string>
+    <string name="phone_settings">Opzioni</string>
+    <string name="phone_syncing_n">Sincronizzazione… %1$d contatti</string>
+    <string name="phone_opt_autoanswer">Risposta automatica</string>
+    <string name="phone_opt_off">No</string>
+    <string name="phone_opt_reject_sms">Rifiuta con SMS</string>
+    <string name="phone_opt_reject_sms_hint">Al rifiuto il chiamante riceve il testo qui sotto</string>
+    <string name="phone_opt_reject_text">Sono alla guida, ti richiamo</string>
+    <string name="phone_opt_float">Finestra chiamata sulle app</string>
+    <string name="phone_opt_float_hint">Nascosta durante la retromarcia</string>
+    <string name="phone_opt_float_perm">Serve il permesso di sovrapposizione</string>
+    <string name="phone_opt_grant">Concedi</string>
+    <string name="radio_ta_overlay">Avviso TA</string>
+</resources>

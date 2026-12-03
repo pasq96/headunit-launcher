@@ -8,10 +8,14 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.DisconnectCause
 import android.telecom.InCallService
 import android.telecom.VideoProfile
+import com.pasq96.headunit.HeadUnitApp
+import com.pasq96.headunit.data.accentArgb
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** One call as the UI sees it. */
@@ -55,34 +60,94 @@ object CallHub {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val callback = object : Call.Callback() {
-        override fun onStateChanged(call: Call, state: Int) = publish()
+        override fun onStateChanged(call: Call, state: Int) { track(call, state); publish() }
         override fun onDetailsChanged(call: Call, details: Call.Details) = publish()
+    }
+
+    // ---- call history bookkeeping (main thread): decides "missed" and drives auto-answer ----
+    private val ringSeen = HashSet<Int>()      // calls that rang here (incoming)
+    private val answered = HashSet<Int>()      // calls that reached ACTIVE
+    private val declined = HashSet<Int>()      // calls rejected from this UI
+    private val autoAnswer = HashMap<Int, Runnable>()
+    private val uiMain = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var appCtx: Context? = null
+    private var reverseJob: Job? = null
+    private var reversing = false
+    private var uiShown = false
+
+    /** InCallActivity in the foreground: the floating window stays away. */
+    internal fun setUiShown(on: Boolean) { uiShown = on; updateFloat() }
+
+    private fun track(c: Call, state: Int) {
+        val id = idOf(c)
+        if (state == Call.STATE_RINGING) ringSeen.add(id)
+        if (state == Call.STATE_ACTIVE) answered.add(id)
+        if (state != Call.STATE_RINGING) disarm(c)
+    }
+
+    private fun armAutoAnswer(c: Call) {
+        val sec = PhoneSettings.state.value.autoAnswerSec
+        if (sec <= 0 || c.state != Call.STATE_RINGING || calls.any { it !== c && it.state != Call.STATE_RINGING }) return
+        val id = idOf(c)
+        val r = Runnable { autoAnswer.remove(id); if (c in calls && c.state == Call.STATE_RINGING) c.answer(VideoProfile.STATE_AUDIO_ONLY) }
+        autoAnswer[id] = r
+        main.postDelayed(r, sec * 1_000L)
+    }
+
+    private fun disarm(c: Call) { autoAnswer.remove(idOf(c))?.let { main.removeCallbacks(it) } }
+
+    /** Shows or hides the over-apps window; hidden while the car reverses (camera first) or without the overlay permission. */
+    private fun updateFloat() {
+        val ctx = appCtx ?: return
+        val show = PhoneSettings.state.value.floatWindow && !uiShown && !reversing && Settings.canDrawOverlays(ctx)
+        val accent = runCatching { (ctx as HeadUnitApp).hub.prefs.value.accentArgb }.getOrDefault(0xFF4FC3F7.toInt())
+        CallFloat.update(ctx, _ui.value, show, accent)
     }
 
     internal fun attach(s: InCallService) {
         service = s
+        val ctx = s.applicationContext
+        appCtx = ctx
+        PhoneSettings.load(ctx)
         audio = runCatching { s.callAudioState }.getOrNull()
+        if (reverseJob == null) reverseJob = uiMain.launch {
+            runCatching { (ctx as HeadUnitApp).hub.reversing.collect { reversing = it; updateFloat() } }
+        }
         publish()
     }
 
     internal fun detach(s: InCallService) {
         if (service !== s) return
         service = null
-        calls.forEach { it.unregisterCallback(callback) }
+        calls.forEach { it.unregisterCallback(callback); disarm(it) }
         calls.clear()
+        reverseJob?.cancel(); reverseJob = null
         publish()
     }
 
     internal fun add(ctx: Context, c: Call) {
         if (c !in calls) { calls.add(c); c.registerCallback(callback) }
+        track(c, c.state)
+        armAutoAnswer(c)
         lookup(ctx, numberOf(c))
         publish()
     }
 
-    internal fun remove(c: Call) {
+    internal fun remove(ctx: Context, c: Call) {
+        val id = idOf(c)
+        val cause = c.details?.disconnectCause?.code
+        val missed = id in ringSeen && id !in answered && id !in declined && cause != DisconnectCause.REJECTED && cause != DisconnectCause.LOCAL
+        val number = numberOf(c)
         c.unregisterCallback(callback)
+        disarm(c)
         calls.remove(c)
+        ringSeen.remove(id); answered.remove(id); declined.remove(id)
         publish()
+        if (missed) {
+            CallNotifier.missed(ctx, names[number]?.takeIf { it.isNotEmpty() } ?: number.ifEmpty { ctx.getString(com.pasq96.headunit.R.string.call_unknown) })
+            // Telecom writes the log row a moment later
+            main.postDelayed({ PhoneData.refreshMissed(ctx) }, 1_500)
+        }
     }
 
     internal fun audioChanged(a: CallAudioState?) { audio = a; publish() }
@@ -133,12 +198,19 @@ object CallHub {
             carAudio = a == null || a.route == CallAudioState.ROUTE_BLUETOOTH,
             canSwitchAudio = a != null && Integer.bitCount(a.supportedRouteMask) > 1,
         )
+        updateFloat()
     }
 
     // ---- actions ----
 
     fun answer(id: Int) { find(id)?.answer(VideoProfile.STATE_AUDIO_ONLY) }
-    fun reject(id: Int) { find(id)?.reject(false, null) }
+    /** Declines; with the option on, Telecom also sends the preset text to the caller. */
+    fun reject(id: Int) {
+        val c = find(id) ?: return
+        declined.add(id)
+        val o = PhoneSettings.state.value
+        if (o.rejectSms && o.rejectText.isNotBlank() && numberOf(c).isNotEmpty()) c.reject(true, o.rejectText) else c.reject(false, null)
+    }
     fun end(id: Int) { find(id)?.disconnect() }
 
     fun toggleHold(id: Int) { find(id)?.let { if (it.state == Call.STATE_HOLDING) it.unhold() else it.hold() } }
@@ -184,7 +256,11 @@ class CallService : InCallService() {
         runCatching { startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
     }
 
-    override fun onCallRemoved(call: Call) { CallHub.remove(call) }
+    override fun onCallRemoved(call: Call) { CallHub.remove(applicationContext, call) }
+
+    override fun onBringToForeground(showDialpad: Boolean) {
+        runCatching { startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+    }
 
     override fun onCallAudioStateChanged(audioState: CallAudioState?) { CallHub.audioChanged(audioState) }
 

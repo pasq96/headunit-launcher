@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_missed_title">Missed call</string>
+    <string name="phone_settings">Options</string>
+    <string name="phone_syncing_n">Syncing… %1$d contacts</string>
+    <string name="phone_opt_autoanswer">Auto-answer</string>
+    <string name="phone_opt_off">Off</string>
+    <string name="phone_opt_reject_sms">Decline with SMS</string>
+    <string name="phone_opt_reject_sms_hint">The caller gets the text below when you decline</string>
+    <string name="phone_opt_reject_text">I am driving, I will call you back</string>
+    <string name="phone_opt_float">Call window over apps</string>
+    <string name="phone_opt_float_hint">Hidden while reversing</string>
+    <string name="phone_opt_float_perm">The overlay permission is needed</string>
+    <string name="phone_opt_grant">Grant</string>
+    <string name="radio_ta_overlay">TA alert</string>
+</resources>

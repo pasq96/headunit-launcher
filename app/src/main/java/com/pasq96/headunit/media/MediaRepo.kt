@@ -92,6 +92,7 @@ class MediaRepo(private val ctx: Context) {
     /** Idempotent; call again after the user grants Notification access. */
     fun start() {
         link.start()
+        if (coverJob == null) coverJob = scope.launch { NotifCovers.map.collect { any.refreshArt(); bt.refreshArt() } }
         if (autoJob == null) autoJob = scope.launch {
             var was = false
             link.linked.collect { up -> if (up && !was && _btAuto.value) autoplay(); was = up }
@@ -108,6 +109,7 @@ class MediaRepo(private val ctx: Context) {
         started = false
         any.detach(); bt.detach(); link.stop()
         autoJob?.cancel(); autoJob = null
+        coverJob?.cancel(); coverJob = null
     }
 
     /** The AVRCP session shows up a moment after the link: wait for it, and leave alone a phone that is already playing. */
@@ -149,6 +151,7 @@ class MediaRepo(private val ctx: Context) {
 
     private fun sessions(): List<MediaController> = runCatching { msm.getActiveSessions(listener) }.getOrDefault(emptyList())
 
+    private var coverJob: Job? = null
     private var lastSeen = ""
 
     private fun refresh(list: List<MediaController>) {
@@ -176,6 +179,9 @@ class MediaRepo(private val ctx: Context) {
         }
 
         fun clear(access: Boolean) { detach(); _state.value = NowPlaying(hasAccess = access) }
+
+        /** Re-reads the session: a notification cover can arrive after the metadata. */
+        fun refreshArt() { if (controller != null) publish() }
 
         fun detach() { controller?.unregisterCallback(callback); controller = null; queue = emptyList() }
 
@@ -230,6 +236,7 @@ class MediaRepo(private val ctx: Context) {
             val ps = c?.playbackState
             val raw = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                ?: c?.packageName?.let { NotifCovers.map.value[it] }
             if (raw !== artKey) {
                 artKey = raw
                 artImage = raw?.let { Bitmap.createScaledBitmap(it, ART_PX, ART_PX, true).asImageBitmap() }

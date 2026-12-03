@@ -286,10 +286,15 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
     val ctx = LocalContext.current
     val np by vm.media.btState.collectAsStateWithLifecycle()
     val linked by vm.media.btLinked.collectAsStateWithLifecycle()
+    val auto by vm.media.btAutoplay.collectAsStateWithLifecycle()
+    var showQueue by remember { mutableStateOf(false) }
     var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) { while (true) { tick = SystemClock.elapsedRealtime(); delay(500) } }
     val source = remember(np.pkg) { np.pkg?.let { runCatching { ctx.packageManager.run { getApplicationLabel(getApplicationInfo(it, 0)).toString() } }.getOrNull() } }
-    NativeFrame(vm, str(R.string.app_btmusic)) {
+    NativeFrame(vm, str(R.string.app_btmusic), actions = {
+        if (np.queue.isNotEmpty()) Chip(str(if (showQueue) R.string.bt_queue_back else R.string.bt_queue), showQueue, accent, 40.dp) { showQueue = !showQueue }
+        Chip(str(R.string.bt_autoplay), auto, accent, 40.dp) { vm.media.setBtAutoplay(!auto) }
+    }) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
             when {
                 !np.hasAccess -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -299,6 +304,15 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
                 np.pkg == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Txt(str(if (linked) R.string.bt_linked_idle else R.string.bt_not_linked), 20, TextLo, maxLines = 3, align = TextAlign.Center)
                     if (!linked) Chip(str(R.string.bt_settings), false, accent, icon = G.BT) { ctx.openOutside(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                }
+                showQueue && np.queue.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(np.queue, key = { it.id }) { e ->
+                        val on = e.id == np.queueId
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) accent else Surface2).clickable { vm.media.btSkipToQueue(e.id) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Txt(e.title, 18, if (on) onAccent(accent) else TextHi, bold = on)
+                            if (e.sub.isNotBlank()) Txt(e.sub, 13, if (on) onAccent(accent) else TextLo)
+                        }
+                    }
                 }
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PlayerCard(

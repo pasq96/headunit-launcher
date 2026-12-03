@@ -13,6 +13,9 @@ import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.DisconnectCause
 import android.telecom.InCallService
+import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
+import android.media.AudioManager
 import android.telecom.VideoProfile
 import com.pasq96.headunit.HeadUnitApp
 import com.pasq96.headunit.data.accentArgb
@@ -150,6 +153,33 @@ object CallHub {
         }
     }
 
+    // ---- no dialer role / no InCallService: mirror Telecom's phone-state broadcast so the screen still appears ----
+    private const val SHADOW_ID = -1
+    private var shadowSince = 0L
+    private var shadowNumber = ""
+    private var shadowMuted = false
+
+    /** Fed by the PHONE_STATE broadcast; ignored while a real [InCallService] drives the model. */
+    internal fun shadow(ctx: Context, state: String?, number: String?) {
+        if (service != null) return
+        appCtx = ctx.applicationContext
+        PhoneSettings.load(ctx)
+        if (!number.isNullOrEmpty()) { shadowNumber = number; lookup(ctx, number) }
+        val callState = when (state) {
+            TelephonyManager.EXTRA_STATE_RINGING -> Call.STATE_RINGING
+            TelephonyManager.EXTRA_STATE_OFFHOOK -> Call.STATE_ACTIVE
+            else -> { shadowSince = 0L; shadowNumber = ""; shadowMuted = false; _ui.value = CallsUi(); updateFloat(); return }
+        }
+        if (callState == Call.STATE_ACTIVE && shadowSince == 0L) shadowSince = System.currentTimeMillis()
+        if (callState == Call.STATE_RINGING) shadowSince = 0L
+        val info = CallInfo(SHADOW_ID, names[shadowNumber].orEmpty(), shadowNumber, callState, false, false, false, shadowSince)
+        _ui.value = CallsUi(listOf(info), muted = shadowMuted)
+        updateFloat()
+        runCatching { ctx.startActivity(Intent(ctx, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+    }
+
+    private fun telecom() = appCtx?.getSystemService(TelecomManager::class.java)
+
     internal fun audioChanged(a: CallAudioState?) { audio = a; publish() }
 
     private fun idOf(c: Call) = System.identityHashCode(c)
@@ -203,15 +233,16 @@ object CallHub {
 
     // ---- actions ----
 
-    fun answer(id: Int) { find(id)?.answer(VideoProfile.STATE_AUDIO_ONLY) }
+    fun answer(id: Int) { if (id == SHADOW_ID) runCatching { telecom()?.acceptRingingCall() } else find(id)?.answer(VideoProfile.STATE_AUDIO_ONLY) }
     /** Declines; with the option on, Telecom also sends the preset text to the caller. */
     fun reject(id: Int) {
+        if (id == SHADOW_ID) { end(id); return }
         val c = find(id) ?: return
         declined.add(id)
         val o = PhoneSettings.state.value
         if (o.rejectSms && o.rejectText.isNotBlank() && numberOf(c).isNotEmpty()) c.reject(true, o.rejectText) else c.reject(false, null)
     }
-    fun end(id: Int) { find(id)?.disconnect() }
+    fun end(id: Int) { if (id == SHADOW_ID) runCatching { telecom()?.endCall() } else find(id)?.disconnect() }
 
     fun toggleHold(id: Int) { find(id)?.let { if (it.state == Call.STATE_HOLDING) it.unhold() else it.hold() } }
 
@@ -224,7 +255,12 @@ object CallHub {
         if (other != null) c.conference(other) else c.mergeConference()
     }
 
-    fun setMuted(on: Boolean) { service?.setMuted(on) }
+    fun setMuted(on: Boolean) {
+        val s = service
+        if (s != null) { s.setMuted(on); return }
+        val ctx = appCtx ?: return
+        runCatching { ctx.getSystemService(AudioManager::class.java).isMicrophoneMute = on; shadowMuted = on; _ui.value = _ui.value.copy(muted = on) }
+    }
 
     /** Car (Bluetooth) <-> phone: the first other route the stack offers. */
     fun toggleAudio() {

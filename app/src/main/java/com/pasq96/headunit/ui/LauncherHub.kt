@@ -159,7 +159,9 @@ class LauncherHub(private val app: Application) {
         // a call must never ring behind our own panels (they sit above every app): close them when it starts
         ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
-                if (i.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_IDLE) closeOverlays()
+                val st = i.getStringExtra(TelephonyManager.EXTRA_STATE)
+                if (st != TelephonyManager.EXTRA_STATE_IDLE) closeOverlays()
+                @Suppress("DEPRECATION") com.pasq96.headunit.phone.CallHub.shadow(c, st, i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER))
             }
         }, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
         // The LED monitor runs only while an AUTO mode needs it (or the settings panel shows its diagnostics).
@@ -190,11 +192,7 @@ class LauncherHub(private val app: Application) {
         // "hide stock apps" follows what the native side really covers right now
         scope.launch { snapshotFlow { homeVisible }.filter { it }.collect { refreshCoverage() } }
         scope.launch { radio.state.map { it.connected }.distinctUntilChanged().collect { refreshCoverage() } }
-        // no dialer role on this ROM: pin Telecom's default dialer through the shell (retries while adbd comes up after boot)
-        scope.launch(Dispatchers.IO) {
-            if (DialerRole.available(app)) return@launch
-            repeat(6) { if (DialerRole.pinTelecom(app)) { refreshCoverage(); return@launch }; delay(20_000) }
-        }
+    }
     }
 
     private fun markSource(source: String) { if (prefs.value.lastSource != source) set(K.lastSource, source) }

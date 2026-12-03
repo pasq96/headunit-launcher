@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One entry of a session's play queue ([id] is what skipToQueueItem takes). */
 data class QueueEntry(val id: Long, val title: String, val sub: String)
@@ -134,6 +137,8 @@ class MediaRepo(private val ctx: Context) {
     fun btNext() = bt.next { }
     fun btPrevious() = bt.previous { }
     fun btSkipToQueue(id: Long) { bt.controller?.transportControls?.skipToQueueItem(id) }
+    /** Pauses the phone only if it is playing (the radio takes over). */
+    fun btPause() { bt.controller?.takeIf { it.playbackState?.state == PlaybackState.STATE_PLAYING }?.transportControls?.pause() }
     fun btStop() { bt.controller?.transportControls?.stop() }
 
     fun sendKey(code: Int) {
@@ -160,6 +165,7 @@ class MediaRepo(private val ctx: Context) {
             private set
         private var artKey: Bitmap? = null
         private var artImage: ImageBitmap? = null
+        private var artUri: String? = null
         private var queue: List<QueueEntry> = emptyList()
 
         private val callback = object : MediaController.Callback() {
@@ -202,14 +208,38 @@ class MediaRepo(private val ctx: Context) {
         fun next(fallback: () -> Unit) { controller?.transportControls?.skipToNext() ?: fallback() }
         fun previous(fallback: () -> Unit) { controller?.transportControls?.skipToPrevious() ?: fallback() }
 
+        /** Decodes the cover off the main thread; dropped if the track changed meanwhile. */
+        private fun loadArt(uri: String) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val u = Uri.parse(uri)
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        val opts = BitmapFactory.Options().apply { inSampleSize = (maxOf(bounds.outWidth, bounds.outHeight) / ART_PX).coerceAtLeast(1) }
+                        ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                    }.onFailure { Log.w("HUMedia", "cover $uri: $it") }.getOrNull()
+                }
+                if (bmp != null && artUri == uri) { artImage = bmp.asImageBitmap(); publish() }
+            }
+        }
+
         private fun publish() {
             val c = controller
             val md = c?.metadata
             val ps = c?.playbackState
             val raw = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
             if (raw !== artKey) {
                 artKey = raw
                 artImage = raw?.let { Bitmap.createScaledBitmap(it, ART_PX, ART_PX, true).asImageBitmap() }
+            }
+            // phones send the cover as a content uri (AVRCP cover art) more often than as a bitmap
+            val uri = if (raw != null) null else listOf(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+                .firstNotNullOfOrNull { md?.getString(it)?.takeIf { u -> u.isNotBlank() } }
+            if (uri != artUri) {
+                artUri = uri
+                if (uri != null) loadArt(uri) else if (raw == null) artImage = null
             }
             val playing = ps?.state == PlaybackState.STATE_PLAYING
             _state.value = NowPlaying(

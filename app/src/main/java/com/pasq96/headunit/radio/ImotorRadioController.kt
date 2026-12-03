@@ -52,6 +52,10 @@ interface ImotorRadioController {
     fun setBand(band: Band)
     fun toggleBand()
     fun toggleMute()
+    /** Called whenever this app makes the radio audible (tune, resume, unmute): other sources have to step aside. */
+    var onAudible: (() -> Unit)?
+        get() = null
+        set(_) {}
     /** Starts the radio if it is stopped (mode on + the last station); no-op while it plays. */
     fun resume() {}
     fun toggleAf()

@@ -308,6 +308,8 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val b = if (khz < 2_000) (if (cur.am) cur else Band.AM) else if (cur.am) Band.FM1 else cur
         val raw = if (b.am) khz else khz / 10
         apply(raw)   // show it at once, the next poll confirms or corrects
+        if (_state.value.muted) { touch { copy(muted = false) }; grabFocus(); selectRadioChannel() }
+        onAudible?.invoke()
         fw.call("play", b.code, raw, -1)
     }
 
@@ -331,6 +333,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
             touch { copy(muted = false) }
             grabFocus()
             selectRadioChannel()
+            onAudible?.invoke()
             fw.call("setRadioMode", 1)
             if (st.freqKhz > 0) fw.call("play", st.band.code, if (st.band.am) st.freqKhz else st.freqKhz / 10, -1)
         }
@@ -352,9 +355,10 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val st = _state.value
         selectRadioChannel()
         // already playing: retuning on every screen open only glitches the audio
-        if (st.live && !st.muted && st.freqKhz > 0) return@run
+        if (st.live && !st.muted && st.freqKhz > 0) { grabFocus(); return@run }
         touch { copy(muted = false) }
         grabFocus()
+        onAudible?.invoke()
         fw.call("setRadioMode", 1)
         // frequency unknown after boot: retune a known one so the display and seek/step start from a real station
         val khz = st.freqKhz.takeIf { it > 0 } ?: prefs.getInt("last_khz", 0).takeIf { it > 0 } ?: st.stockPresets.firstOrNull() ?: 87_500
@@ -392,12 +396,20 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         s == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || s == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
     }.getOrDefault(false)
 
-    /** Plain media focus while the radio is on and fmam is disabled; with fmam alive its own focus is the one that counts. */
+    override var onAudible: (() -> Unit)? = null
+
+    /**
+     * Media focus while the radio is on. The stock app only takes its own focus when its UI binds the service (RadioControl.startRadio),
+     * which never happens when the radio is driven from here, so it is requested here whatever the stock state.
+     */
     private fun grabFocus() {
-        if (focus != null || stockActive()) return
+        if (focus != null) return
         val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setOnAudioFocusChangeListener { }
+            .setOnAudioFocusChangeListener { change ->
+                // another player took the focus for good: the radio stops, as the stock one does
+                if (change == AudioManager.AUDIOFOCUS_LOSS && !_state.value.muted) { focus = null; toggleMute() }
+            }
             .build()
         if (audioMgr?.requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = r
     }

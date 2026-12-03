@@ -166,6 +166,14 @@ class LauncherHub(private val app: Application) {
         // the audio source that played last is what a cold start / ACC-on resumes
         scope.launch { music.state.map { it.playing }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_MUSIC) } }
         scope.launch { radio.state.map { it.live }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_RADIO) } }
+        // one source at a time, the last one started wins: the radio pauses the phone and the player, and steps aside when the phone starts
+        radio.onAudible = { media.btPause(); if (music.state.value.playing) music.toggle() }
+        scope.launch {
+            media.btState.map { it.playing }.distinctUntilChanged().filter { it }.collect {
+                val r = radio.state.value
+                if (r.live && !r.muted) radio.toggleMute()
+            }
+        }
         // "hide stock apps" follows what the native side really covers right now
         scope.launch { snapshotFlow { homeVisible }.filter { it }.collect { refreshCoverage() } }
         scope.launch { radio.state.map { it.connected }.distinctUntilChanged().collect { refreshCoverage() } }

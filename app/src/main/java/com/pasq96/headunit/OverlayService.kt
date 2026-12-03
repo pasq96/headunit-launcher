@@ -37,6 +37,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.pasq96.headunit.data.DockPos
 import com.pasq96.headunit.data.Prefs
 import com.pasq96.headunit.embed.Embedder
+import com.pasq96.headunit.system.Mirroring
 import com.pasq96.headunit.ui.DockHandle
 import com.pasq96.headunit.ui.DockLayer
 import com.pasq96.headunit.ui.ShieldTile
@@ -131,7 +132,7 @@ class OverlayService : Service() {
         } else runCatching { wm.updateViewLayout(v, lp) }
     }
 
-    /** The dock steps aside while one of the chosen apps (by default Android Auto / CarPlay / Link, which have their own bottom bar) is in front. */
+    /** The dock steps aside while one of the chosen apps or a phone-mirroring app (CarPlay / Android Auto / Link, own bottom bar) is in front. */
     private var fgPkg: String? = null
 
     /** Dock visibility from the last known foreground app; also run the instant the launcher itself comes back. */
@@ -142,7 +143,7 @@ class OverlayService : Service() {
             val cur = fgPkg
             // any app that took the screen over from the launcher hides the dock, plus the listed ones even when the launcher is still visible
             val fullscreen = !hub.homeVisible && cur != null && cur != packageName
-            hide = (fullscreen || cur in p.dockHideApps) && System.currentTimeMillis() > peekUntil
+            hide = (fullscreen || cur in p.dockHideApps || cur in Mirroring.PACKAGES) && System.currentTimeMillis() > peekUntil
         }
         if (hide != dockHidden) { Log.i("HUDock", "fg=$fgPkg hide=$hide"); dockHidden = hide; updateDock(p) }
     }

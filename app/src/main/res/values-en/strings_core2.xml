@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_link_title">Phone link</string>
+    <string name="core_link_carplay">Apple CarPlay</string>
+    <string name="core_link_aauto">Android Auto</string>
+    <string name="core_link_airplay">AirPlay</string>
+    <string name="core_link_androidlink">Android Link</string>
+    <string name="core_link_carlife">CarLife</string>
+    <string name="core_link_carlink">CarLink</string>
+    <string name="core_link_hicar">HiCar</string>
+    <string name="core_link_none">No phone link mode is available on this unit.</string>
+    <string name="core_link_fail">Could not start the link app.</string>
+
+    <string name="core_stock_title">Stock apps</string>
+    <string name="core_stock_warn">Disabling a stock app can remove unit features. Nothing is disabled automatically and every app can be re-enabled here.</string>
+    <string name="core_stock_adb">Command failed: USB debugging and network ADB must be on.</string>
+    <string name="core_stock_disable">Disable</string>
+    <string name="core_stock_confirm">Confirm</string>
+    <string name="core_stock_enable">Re-enable</string>
+    <string name="core_stock_missing">Not installed</string>
+    <string name="core_cover_full">Covered by the launcher</string>
+    <string name="core_cover_partial">Partly covered</string>
+    <string name="core_cover_none">Not covered</string>
+
+    <string name="core_pkg_dialer">Calls</string>
+    <string name="core_pkg_contacts">Contacts</string>
+    <string name="core_pkg_phoneconnect">Phone link</string>
+    <string name="core_pkg_fmam">Radio</string>
+    <string name="core_note_music">Native player with queue and favourites</string>
+    <string name="core_note_btmusic">Native control of the Bluetooth session</string>
+    <string name="core_note_files">Native browser, file operations are limited</string>
+    <string name="core_note_eq">Native equalizer, also answers the stock EQ shortcuts</string>
+    <string name="core_note_dialer">Native call screen, needs the default dialer role</string>
+    <string name="core_note_contacts">Native keypad, contacts and recents</string>
+    <string name="core_note_phoneconnect">Native CarPlay, Android Auto and Link selector</string>
+    <string name="core_note_fmam">Owns the radio audio: disabling it silences the radio</string>
+</resources>

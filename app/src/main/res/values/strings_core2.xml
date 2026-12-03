@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_link_title">Collegamento telefono</string>
+    <string name="core_link_carplay">Apple CarPlay</string>
+    <string name="core_link_aauto">Android Auto</string>
+    <string name="core_link_airplay">AirPlay</string>
+    <string name="core_link_androidlink">Android Link</string>
+    <string name="core_link_carlife">CarLife</string>
+    <string name="core_link_carlink">CarLink</string>
+    <string name="core_link_hicar">HiCar</string>
+    <string name="core_link_none">Nessuna modalità di collegamento disponibile su questa unità.</string>
+    <string name="core_link_fail">Impossibile avviare l\'app di collegamento.</string>
+
+    <string name="core_stock_title">App stock</string>
+    <string name="core_stock_warn">Disattivare un\'app stock può togliere funzioni dell\'unità. Nulla viene disattivato in automatico e ogni app si può riattivare da qui.</string>
+    <string name="core_stock_adb">Comando non riuscito: servono il debug USB e l\'ADB di rete attivi.</string>
+    <string name="core_stock_disable">Disattiva</string>
+    <string name="core_stock_confirm">Conferma</string>
+    <string name="core_stock_enable">Riattiva</string>
+    <string name="core_stock_missing">Non installata</string>
+    <string name="core_cover_full">Coperta dal launcher</string>
+    <string name="core_cover_partial">Coperta in parte</string>
+    <string name="core_cover_none">Non coperta</string>
+
+    <string name="core_pkg_dialer">Chiamate</string>
+    <string name="core_pkg_contacts">Contatti</string>
+    <string name="core_pkg_phoneconnect">Collegamento telefono</string>
+    <string name="core_pkg_fmam">Radio</string>
+    <string name="core_note_music">Player nativo con coda e preferiti</string>
+    <string name="core_note_btmusic">Controllo nativo della sessione Bluetooth</string>
+    <string name="core_note_files">Browser nativo, le operazioni sui file sono limitate</string>
+    <string name="core_note_eq">Equalizzatore nativo, apre anche i collegamenti dell\'EQ stock</string>
+    <string name="core_note_dialer">Schermata di chiamata nativa, richiede il ruolo di dialer predefinito</string>
+    <string name="core_note_contacts">Tastierino, rubrica e recenti nativi</string>
+    <string name="core_note_phoneconnect">Selettore nativo CarPlay, Android Auto e Link</string>
+    <string name="core_note_fmam">Gestisce l\'audio della radio: disattivarla spegne la radio</string>
+</resources>

@@ -47,6 +47,5 @@ object Volumes {
         if (Build.VERSION.SDK_INT >= 30) v.directory
         else runCatching { File(StorageVolume::class.java.getMethod("getPath").invoke(v) as String) }.getOrNull()
 
-    @Suppress("DEPRECATION")
-    private fun internalRoot(): File = Environment.getExternalStorageDirectory()
+    private fun internalRoot(): File = File("/storage/emulated/0").takeIf { it.exists() } ?: File("/sdcard")
 }

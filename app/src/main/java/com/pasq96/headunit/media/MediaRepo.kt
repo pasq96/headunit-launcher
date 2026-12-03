@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
@@ -20,9 +21,18 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** One entry of a session's play queue ([id] is what skipToQueueItem takes). */
+data class QueueEntry(val id: Long, val title: String, val sub: String)
 
 /** Data class so identical snapshots are dropped by the StateFlow; [art] compares by identity (one cached bitmap per cover). */
 data class NowPlaying(
@@ -37,6 +47,8 @@ data class NowPlaying(
     val dur: Long = 0,
     val speed: Float = 1f,
     val stamp: Long = 0,        // elapsedRealtime of the position sample
+    val queue: List<QueueEntry> = emptyList(),   // only followed for the Bluetooth session
+    val queueId: Long = -1,                      // active queue item, -1 = none
 ) {
     /** Position extrapolated to now while playing. */
     fun position(now: Long = SystemClock.elapsedRealtime()): Long =
@@ -50,9 +62,17 @@ data class NowPlaying(
 class MediaRepo(private val ctx: Context) {
     private val msm = ctx.getSystemService(MediaSessionManager::class.java)
     private val listener = ComponentName(ctx, MediaListener::class.java)
-    private val any = Tracker { true }
-    private val bt = Tracker { isBluetoothPkg(it.packageName) }
+    private val any = Tracker(false) { true }
+    private val bt = Tracker(true) { isBluetoothPkg(it.packageName) }
     private var started = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var autoJob: Job? = null
+    private val prefs = ctx.getSharedPreferences("btmusic", Context.MODE_PRIVATE)
+    private val _btAuto = MutableStateFlow(prefs.getBoolean(AUTOPLAY, false))
+
+    /** Start the phone's playback when the A2DP link comes up. */
+    val btAutoplay: StateFlow<Boolean> = _btAuto.asStateFlow()
+    fun setBtAutoplay(on: Boolean) { prefs.edit().putBoolean(AUTOPLAY, on).apply(); _btAuto.value = on }
 
     val state: StateFlow<NowPlaying> get() = any.state
     val btState: StateFlow<NowPlaying> get() = bt.state
@@ -68,6 +88,10 @@ class MediaRepo(private val ctx: Context) {
     /** Idempotent; call again after the user grants Notification access. */
     fun start() {
         link.start()
+        if (autoJob == null) autoJob = scope.launch {
+            var was = false
+            link.linked.collect { up -> if (up && !was && _btAuto.value) autoplay(); was = up }
+        }
         if (!hasAccess()) { any.clear(false); bt.clear(false); return }
         if (!started) {
             runCatching { msm.addOnActiveSessionsChangedListener(sessionsListener, listener) }.onSuccess { started = true }
@@ -79,6 +103,17 @@ class MediaRepo(private val ctx: Context) {
         if (started) runCatching { msm.removeOnActiveSessionsChangedListener(sessionsListener) }
         started = false
         any.detach(); bt.detach(); link.stop()
+        autoJob?.cancel(); autoJob = null
+    }
+
+    /** The AVRCP session shows up a moment after the link: wait for it, and leave alone a phone that is already playing. */
+    private suspend fun autoplay() {
+        delay(AUTOPLAY_DELAY_MS)
+        repeat(AUTOPLAY_TRIES) {
+            val c = bt.controller
+            if (c != null) { if (!any.state.value.playing) c.transportControls.play(); return }
+            delay(500)
+        }
     }
 
     // ---- any session (dock card, hardware keys) ----
@@ -97,6 +132,7 @@ class MediaRepo(private val ctx: Context) {
     fun btSeekTo(ms: Long) = bt.seekTo(ms)
     fun btNext() = bt.next { }
     fun btPrevious() = bt.previous { }
+    fun btSkipToQueue(id: Long) { bt.controller?.transportControls?.skipToQueueItem(id) }
     fun btStop() { bt.controller?.transportControls?.stop() }
 
     fun sendKey(code: Int) {
@@ -110,23 +146,33 @@ class MediaRepo(private val ctx: Context) {
     private fun refresh(list: List<MediaController>) { any.pick(list); bt.pick(list) }
 
     /** Follows the best session among those [accept]ed: a playing one first. */
-    private inner class Tracker(private val accept: (MediaController) -> Boolean) {
+    private inner class Tracker(private val withQueue: Boolean, private val accept: (MediaController) -> Boolean) {
         private val _state = MutableStateFlow(NowPlaying())
         val state: StateFlow<NowPlaying> = _state.asStateFlow()
         var controller: MediaController? = null
             private set
         private var artKey: Bitmap? = null
         private var artImage: ImageBitmap? = null
+        private var queue: List<QueueEntry> = emptyList()
 
         private val callback = object : MediaController.Callback() {
             override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
             override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
+            override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) { loadQueue(); publish() }
             override fun onSessionDestroyed() = refresh(sessions())
         }
 
         fun clear(access: Boolean) { detach(); _state.value = NowPlaying(hasAccess = access) }
 
-        fun detach() { controller?.unregisterCallback(callback); controller = null }
+        fun detach() { controller?.unregisterCallback(callback); controller = null; queue = emptyList() }
+
+        /** The queue costs a binder call, so it is read on change only. */
+        private fun loadQueue() {
+            if (!withQueue) return
+            queue = controller?.queue.orEmpty().take(MAX_QUEUE).map {
+                QueueEntry(it.queueId, it.description.title?.toString().orEmpty(), it.description.subtitle?.toString().orEmpty())
+            }
+        }
 
         fun pick(all: List<MediaController>) {
             val list = all.filter(accept)
@@ -135,6 +181,7 @@ class MediaRepo(private val ctx: Context) {
                 controller?.unregisterCallback(callback)
                 controller = best
                 best?.registerCallback(callback)
+                loadQueue()
             }
             publish()
         }
@@ -169,6 +216,8 @@ class MediaRepo(private val ctx: Context) {
                 pos = ps?.position?.coerceAtLeast(0) ?: 0,
                 dur = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0,
                 speed = ps?.playbackSpeed ?: 1f,
+                queue = queue,
+                queueId = ps?.activeQueueItemId ?: -1,
                 // only meaningful (and only kept, so duplicate snapshots compare equal) while playing
                 stamp = if (playing) ps?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime() else 0L,
             )
@@ -177,6 +226,10 @@ class MediaRepo(private val ctx: Context) {
 
     private companion object {
         const val ART_PX = 256
+        const val MAX_QUEUE = 200
+        const val AUTOPLAY = "autoplay"
+        const val AUTOPLAY_DELAY_MS = 2_500L
+        const val AUTOPLAY_TRIES = 10
         const val BT_PKG = "com.android.bluetooth"
         /** The AVRCP session lives in com.android.bluetooth; vendor stacks use other bluetooth-named packages. */
         fun isBluetoothPkg(p: String) = p == BT_PKG || p.startsWith("$BT_PKG.") || p.contains("bluetooth", true) || p.contains("a2dp", true)

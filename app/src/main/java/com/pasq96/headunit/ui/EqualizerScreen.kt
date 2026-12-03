@@ -16,7 +16,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -200,32 +200,56 @@ private fun Bands(hzs: List<String>, vals: List<Int>, min: Int, max: Int, accent
     val n = hzs.size.coerceAtLeast(1)
     BoxWithConstraints(Modifier.fillMaxSize().padding(top = 10.dp)) {
         val bandW = maxOf(58.dp, maxWidth / n)
-        val span = (max - min).coerceAtLeast(1)
         Box(Modifier.fillMaxHeight().horizontalScroll(rememberScrollState())) {
             Box(Modifier.width(bandW * n).fillMaxHeight()) {
-                val grid = TextLo.copy(alpha = 0.25f)
                 // response curve behind the sliders, same x spacing so knobs sit on it
-                Canvas(Modifier.fillMaxSize().padding(top = 26.dp, bottom = 34.dp)) {
-                    val w = size.width; val h = size.height
-                    drawLine(grid, Offset(0f, h / 2), Offset(w, h / 2), 2f)
-                    if (vals.size < 2) return@Canvas
-                    val pts = vals.mapIndexed { i, v -> Offset((i + 0.5f) / n * w, (max - v).toFloat() / span * h) }
-                    val line = Path().apply {
-                        moveTo(pts[0].x, pts[0].y)
-                        for (i in 0 until pts.lastIndex) {
-                            val p0 = pts[maxOf(i - 1, 0)]; val p1 = pts[i]; val p2 = pts[i + 1]; val p3 = pts[minOf(i + 2, pts.lastIndex)]
-                            cubicTo(p1.x + (p2.x - p0.x) / 6f, p1.y + (p2.y - p0.y) / 6f, p2.x - (p3.x - p1.x) / 6f, p2.y - (p3.y - p1.y) / 6f, p2.x, p2.y)
-                        }
-                    }
-                    val fill = Path().apply { addPath(line); lineTo(pts.last().x, h); lineTo(pts[0].x, h); close() }
-                    drawPath(fill, Brush.verticalGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent)))
-                    drawPath(line, accent, style = Stroke(5f, cap = StrokeCap.Round))
-                }
+                EqCurve(vals, n, min, max, accent, Modifier.fillMaxSize().padding(top = 26.dp, bottom = 34.dp))
                 Row(Modifier.fillMaxSize()) {
                     for (i in 0 until n) Band(hzs[i], vals.getOrElse(i) { 0 }, min, max, accent, Modifier.width(bandW)) { onSet(i, it) }
                 }
             }
         }
+    }
+}
+
+/** Smooth response curve through the band values; paths, brush and stroke are built once per size, the draw itself allocates nothing. */
+@Composable
+private fun EqCurve(vals: List<Int>, bands: Int, min: Int, max: Int, accent: Color, modifier: Modifier) {
+    val grid = TextLo.copy(alpha = 0.25f)
+    Box(
+        modifier.drawWithCache {
+            val line = Path(); val fill = Path()
+            val stroke = Stroke(5f, cap = StrokeCap.Round)
+            val brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.30f), Color.Transparent), 0f, size.height)
+            val mid = Offset(0f, size.height / 2); val midEnd = Offset(size.width, size.height / 2)
+            onDrawBehind {
+                drawLine(grid, mid, midEnd, 2f)
+                if (vals.size < 2) return@onDrawBehind
+                curve(line, vals, bands, min, max, size.width, size.height)
+                fill.rewind(); fill.addPath(line)
+                fill.lineTo((vals.size - 0.5f) / bands * size.width, size.height); fill.lineTo(0.5f / bands * size.width, size.height); fill.close()
+                drawPath(fill, brush)
+                drawPath(line, accent, style = stroke)
+            }
+        },
+    )
+}
+
+/** Catmull-Rom through the band points, as cubic segments (no intermediate collections). */
+private fun curve(out: Path, v: List<Int>, bands: Int, min: Int, max: Int, w: Float, h: Float) {
+    val span = (max - min).coerceAtLeast(1).toFloat()
+    val last = v.lastIndex
+    fun x(i: Int) = (i + 0.5f) / bands * w
+    fun y(i: Int) = (max - v[i]) / span * h
+    out.rewind()
+    out.moveTo(x(0), y(0))
+    for (i in 0 until last) {
+        val a = maxOf(i - 1, 0); val d = minOf(i + 2, last)
+        out.cubicTo(
+            x(i) + (x(i + 1) - x(a)) / 6f, y(i) + (y(i + 1) - y(a)) / 6f,
+            x(i + 1) - (x(d) - x(i)) / 6f, y(i + 1) - (y(d) - y(i)) / 6f,
+            x(i + 1), y(i + 1),
+        )
     }
 }
 
@@ -342,5 +366,5 @@ private fun ramp(f: Float, from: Float, to: Float): Float {
 /** Bell around [centre] with a width in octaves. */
 private fun bump(f: Float, centre: Float, octaves: Float): Float {
     val d = (kotlin.math.log10(f.coerceAtLeast(1f)) - kotlin.math.log10(centre)) / (octaves * 0.30103f)
-    return kotlin.math.exp(-d * d).toFloat()
+    return kotlin.math.exp(-d * d)
 }

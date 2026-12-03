@@ -20,6 +20,7 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Size
@@ -99,6 +100,7 @@ class MusicPlayer(private val ctx: Context) {
     }
 
     init {
+        current = this
         val f = IntentFilter().apply {
             listOf(Intent.ACTION_MEDIA_MOUNTED, Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_EJECT, Intent.ACTION_MEDIA_REMOVED, Intent.ACTION_MEDIA_BAD_REMOVAL).forEach { addAction(it) }
             addDataScheme("file")
@@ -261,6 +263,7 @@ class MusicPlayer(private val ctx: Context) {
         mp = p
         val ok = runCatching {
             p.setAudioAttributes(ATTRS)
+            p.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK)   // keep the CPU up while the screen sleeps
             p.setDataSource(ctx, t.uri)
             p.setOnCompletionListener { if (mp === p) next(auto = true) }
             p.setOnErrorListener { _, _, _ -> if (mp === p) failed(); true }
@@ -275,6 +278,7 @@ class MusicPlayer(private val ctx: Context) {
         }.isSuccess
         if (!ok) { failed(); return }
         ensureSession().isActive = true
+        hostService(true)
         loadArt(t); publishMeta(); publish()
     }
 
@@ -287,12 +291,19 @@ class MusicPlayer(private val ctx: Context) {
     private fun pause() { if (mp != null) { saveResume(); runCatching { mp?.pause() } }; publish() }
     private fun resume() { if (requestFocus()) { runCatching { mp?.start() }; publish() } }
 
-    private fun stopPlayback() { saveResume(); ticker?.cancel(); stopPlayer(); abandonFocus(); session?.isActive = false; publish() }
+    private fun stopPlayback() { saveResume(); ticker?.cancel(); stopPlayer(); abandonFocus(); session?.isActive = false; hostService(false); publish() }
+
+    /** The foreground service keeps this process (and so the session and the steering wheel keys) alive while a track is loaded. */
+    private fun hostService(on: Boolean) {
+        val i = Intent(ctx, MediaPlaybackService::class.java)
+        runCatching { if (on) ContextCompat.startForegroundService(ctx, i) else ctx.stopService(i) }
+    }
 
     private fun stopPlayer() { mp?.let { runCatching { it.reset(); it.release() } }; mp = null }
 
     fun release() {
-        saveResume(); ticker?.cancel(); stopPlayer(); abandonFocus()
+        saveResume(); ticker?.cancel(); stopPlayer(); abandonFocus(); hostService(false)
+        if (current === this) current = null
         runCatching { ctx.unregisterReceiver(mountRx) }
         session?.release(); session = null
     }
@@ -392,11 +403,15 @@ class MusicPlayer(private val ctx: Context) {
         }
     }
 
-    private companion object {
-        const val MAX_FAILS = 5
-        const val MAX_WALK = 5_000
-        const val SAVE_EVERY_MS = 10_000L
-        const val MOUNT_SETTLE_MS = 1_500L
-        val ATTRS: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    companion object {
+        /** The live player of this process, for the playback service. */
+        @Volatile var current: MusicPlayer? = null
+            private set
+
+        private const val MAX_FAILS = 5
+        private const val MAX_WALK = 5_000
+        private const val SAVE_EVERY_MS = 10_000L
+        private const val MOUNT_SETTLE_MS = 1_500L
+        private val ATTRS: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
     }
 }

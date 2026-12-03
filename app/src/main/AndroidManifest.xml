@@ -37,6 +37,10 @@
     <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
+    <!-- area:media -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- /area:media -->
+
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
@@ -172,5 +176,18 @@
             </intent-filter>
         </activity>
         <!-- /area:core -->
+        <!-- area:media -->
+        <!-- Keeps the music player alive in the background (foreground service, media notification). -->
+        <service android:name=".media.MediaPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Hands file manager files to other apps (viewers, package installer) without file:// uris. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files_paths" />
+        </provider>
+        <!-- /area:media -->
     </application>
 </manifest>

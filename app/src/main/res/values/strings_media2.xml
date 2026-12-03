@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="music_channel">Riproduzione musica</string>
+    <string name="files_install_allow">Consenti l\'installazione da questa app, poi riapri il file</string>
+    <string name="files_sort_name">Nome</string>
+    <string name="files_sort_size">Dimensione</string>
+    <string name="files_sort_date">Data</string>
+    <string name="files_hidden">Nascosti</string>
+    <string name="files_working_pct">Operazione in corso… %1$d%%</string>
+    <string name="bt_autoplay">Avvio automatico</string>
+    <string name="bt_queue">Coda</string>
+    <string name="bt_queue_back">Lettore</string>
+</resources>

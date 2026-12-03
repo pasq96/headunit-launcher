@@ -3,8 +3,9 @@ package com.pasq96.headunit.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.StrictMode
+import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pasq96.headunit.R
 import com.pasq96.headunit.files.FileOps
@@ -284,10 +286,15 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
     val ctx = LocalContext.current
     val np by vm.media.btState.collectAsStateWithLifecycle()
     val linked by vm.media.btLinked.collectAsStateWithLifecycle()
-    var tick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) { while (true) { tick = System.currentTimeMillis(); delay(500) } }
+    val auto by vm.media.btAutoplay.collectAsStateWithLifecycle()
+    var showQueue by remember { mutableStateOf(false) }
+    var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while (true) { tick = SystemClock.elapsedRealtime(); delay(500) } }
     val source = remember(np.pkg) { np.pkg?.let { runCatching { ctx.packageManager.run { getApplicationLabel(getApplicationInfo(it, 0)).toString() } }.getOrNull() } }
-    NativeFrame(vm, str(R.string.app_btmusic)) {
+    NativeFrame(vm, str(R.string.app_btmusic), actions = {
+        if (np.queue.isNotEmpty()) Chip(str(if (showQueue) R.string.bt_queue_back else R.string.bt_queue), showQueue, accent, 40.dp) { showQueue = !showQueue }
+        Chip(str(R.string.bt_autoplay), auto, accent, 40.dp) { vm.media.setBtAutoplay(!auto) }
+    }) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
             when {
                 !np.hasAccess -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -298,11 +305,19 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
                     Txt(str(if (linked) R.string.bt_linked_idle else R.string.bt_not_linked), 20, TextLo, maxLines = 3, align = TextAlign.Center)
                     if (!linked) Chip(str(R.string.bt_settings), false, accent, icon = G.BT) { ctx.openOutside(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                 }
+                showQueue && np.queue.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(np.queue, key = { it.id }) { e ->
+                        val on = e.id == np.queueId
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) accent else Surface2).clickable { vm.media.btSkipToQueue(e.id) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Txt(e.title, 18, if (on) onAccent(accent) else TextHi, bold = on)
+                            if (e.sub.isNotBlank()) Txt(e.sub, 13, if (on) onAccent(accent) else TextLo)
+                        }
+                    }
+                }
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    tick.let { }  // recompute the extrapolated position twice a second
                     PlayerCard(
                         np.art, np.title ?: "", listOfNotNull(np.artist, np.album).filter { it.isNotBlank() }.joinToString(" · "),
-                        np.position(), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) },
+                        np.position(tick), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) },
                     ) {
                         GlyphButton(G.PREV, TextHi, { vm.media.btPrevious() }, glyph = 42.dp)
                         PlayButton(np.playing, accent) { vm.media.btPlayPause() }
@@ -317,7 +332,26 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
 
 // ---- file manager: HD / SD / USB, copy-move-delete-rename, search; audio files play in the built-in player ----
 
+private fun fmtDate(ctx: Context, ms: Long): String =
+    DateUtils.formatDateTime(ctx, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NUMERIC_DATE or DateUtils.FORMAT_SHOW_YEAR)
+
 private fun File.isAudio() = isFile && extension.lowercase() in AUDIO_EXT
+
+private enum class SortKey(val label: Int) { NAME(R.string.files_sort_name), SIZE(R.string.files_sort_size), DATE(R.string.files_sort_date) }
+
+/** Folders first, then by [key]; [desc] flips the order inside each group. */
+private fun sortEntries(l: List<File>, key: SortKey, desc: Boolean): List<File> {
+    val metric: Map<File, Long> = when (key) {
+        SortKey.NAME -> emptyMap()
+        SortKey.SIZE -> l.associateWith { if (it.isDirectory) 0L else it.length() }
+        SortKey.DATE -> l.associateWith { it.lastModified() }
+    }
+    val by: Comparator<File> = when (key) {
+        SortKey.NAME -> compareBy { it.name.lowercase() }
+        else -> compareBy<File> { metric[it] ?: 0L }.thenBy { it.name.lowercase() }
+    }
+    return l.sortedWith(compareBy<File> { !it.isDirectory }.then(if (desc) by.reversed() else by))
+}
 
 private sealed interface FileDialog {
     data class Rename(val f: File) : FileDialog
@@ -326,11 +360,19 @@ private sealed interface FileDialog {
     data object Search : FileDialog
 }
 
-/** Opens [f] with whatever app handles its type; file:// is allowed for this launch since the app ships no FileProvider. */
-private fun openFile(ctx: Context, f: File): Boolean {
-    StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
-    return ctx.openOutside(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.fromFile(f), FileOps.mime(f)))
+/** Opens [f] with whatever app handles its type, through the FileProvider; 0 on success, else a string resource. */
+private fun openFile(ctx: Context, f: File): Int {
+    val mime = FileOps.mime(f)
+    if (mime == APK_MIME && !ctx.packageManager.canRequestPackageInstalls()) {
+        ctx.openOutside(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+        return R.string.files_install_allow
+    }
+    val uri = runCatching { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f) }.getOrNull() ?: return R.string.files_no_app
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return if (ctx.openOutside(view)) 0 else R.string.files_no_app
 }
+
+private const val APK_MIME = "application/vnd.android.package-archive"
 
 @Composable
 private fun DialogCard(accent: Color, title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -381,6 +423,10 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
     var job by remember { mutableStateOf<Job?>(null) }
     var msg by remember { mutableStateOf<Int?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var sortKey by remember { mutableStateOf(SortKey.NAME) }
+    var desc by remember { mutableStateOf(false) }
+    var showHidden by remember { mutableStateOf(false) }
+    var pct by remember { mutableIntStateOf(-1) }
     val working = str(R.string.files_working)
     val searching = str(R.string.files_searching)
 
@@ -388,17 +434,17 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
     // a volume that went away (USB pulled) takes the browser back to the list
     LaunchedEffect(vols) { val d = dir; if (d != null && vols.owning(d.path) == null) dir = null }
     LaunchedEffect(dir) { selected = emptySet(); selecting = false; results = null }
-    LaunchedEffect(dir, reload) {
+    LaunchedEffect(dir, reload, sortKey, desc, showHidden) {
         val d = dir
         val l = d?.let { withContext(Dispatchers.IO) { it.listFiles() } }
         denied = d != null && l == null
-        entries = l?.filter { !it.name.startsWith('.') }?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
+        entries = if (l == null) emptyList() else withContext(Dispatchers.IO) { sortEntries(l.filter { showHidden || !it.name.startsWith('.') }, sortKey, desc) }
     }
 
     fun launchOp(block: suspend () -> Int) {
         job = scope.launch {
-            busy = working; msg = null
-            try { msg = withContext(Dispatchers.IO) { block() }.takeIf { it != 0 } } finally { busy = null; reload++ }
+            busy = working; msg = null; pct = -1
+            try { msg = withContext(Dispatchers.IO) { block() }.takeIf { it != 0 } } finally { busy = null; pct = -1; reload++ }
         }
     }
 
@@ -425,10 +471,14 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                         Chip(str(R.string.files_select), false, accent, icon = G.CHECK) { selecting = true }
                         Chip(str(R.string.files_new_folder), false, accent, icon = G.FOLDER) { dialog = FileDialog.NewFolder }
                         Chip(str(R.string.files_search), results != null, accent) { if (results != null) results = null else dialog = FileDialog.Search }
+                        Chip(str(sortKey.label), false, accent, icon = if (desc) G.DOWN else G.UP) {
+                            if (desc) { desc = false; sortKey = SortKey.entries[(sortKey.ordinal + 1) % SortKey.entries.size] } else desc = true
+                        }
+                        Chip(str(R.string.files_hidden), showHidden, accent, icon = if (showHidden) G.EYE else G.EYE_OFF) { showHidden = !showHidden }
                         if (clip.isNotEmpty()) {
                             Chip(str(R.string.files_paste) + " (" + clip.size + ")", true, accent) {
                                 val items = clip; val mv = clipMove
-                                launchOp { FileOps.paste(ctx, items, cur, mv) }
+                                launchOp { FileOps.paste(ctx, items, cur, mv) { pct = it } }
                                 clip = emptyList()
                             }
                         }
@@ -446,8 +496,8 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                             val on = f.path in selected
                             val sub = when {
                                 results != null -> f.parent.orEmpty()
-                                f.isFile -> Formatter.formatShortFileSize(ctx, f.length())
-                                else -> ""
+                                f.isFile -> Formatter.formatShortFileSize(ctx, f.length()) + " · " + fmtDate(ctx, f.lastModified())
+                                else -> fmtDate(ctx, f.lastModified())
                             }
                             FileRow(f.name, sub, if (f.isDirectory) G.FOLDER else if (audio) G.MUSIC else G.DATA, playing, on, accent, {
                                 when {
@@ -457,7 +507,7 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                                         val q = rows.filter { it.isAudio() }
                                         mp.play(q.map { Track(Uri.fromFile(it), it.nameWithoutExtension, "", it.parentFile?.name.orEmpty(), it.path) }, q.indexOf(f))
                                     }
-                                    else -> if (!openFile(ctx, f)) msg = R.string.files_no_app
+                                    else -> msg = openFile(ctx, f).takeIf { it != 0 }
                                 }
                             }, { selecting = true; selected = selected + f.path })
                         }
@@ -472,7 +522,7 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                 }
                 busy?.let { b ->
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Txt(b, 16, TextLo) }
+                        Box(Modifier.weight(1f)) { Txt(if (pct >= 0) str(R.string.files_working_pct, pct) else b, 16, TextLo) }
                         Chip(str(R.string.files_cancel), false, accent) { job?.cancel() }
                     }
                 }

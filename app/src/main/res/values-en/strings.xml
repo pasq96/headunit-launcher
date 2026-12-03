@@ -9,7 +9,6 @@
     <string name="media_need_access">Notification access is needed to read the current track</string>
     <string name="media_enable">Enable</string>
     <string name="media_no_track">No track</string>
-    <string name="media_open_source">Open source app</string>
     <string name="emg_android_settings">Android settings</string>
     <string name="emg_default_apps">Default apps</string>
     <string name="drawer_title">Applications</string>

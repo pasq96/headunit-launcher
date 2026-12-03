@@ -9,7 +9,6 @@
     <string name="media_need_access">Accesso alle notifiche richiesto per leggere il brano</string>
     <string name="media_enable">Abilita</string>
     <string name="media_no_track">Nessun brano</string>
-    <string name="media_open_source">Apri app sorgente</string>
     <string name="emg_android_settings">Impostazioni Android</string>
     <string name="emg_default_apps">App predefinite</string>
     <string name="drawer_title">Applicazioni</string>

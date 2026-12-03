@@ -151,7 +151,7 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
         when {
             embedMedia -> AppPanel(str(R.string.panel_player), PickerKind.PLAYER, p.mediaPkg, vm, accent, mm) { vm.mediaRect }
             p.mediaMode == MediaMode.RADIO -> RadioPanel(vm, accent, mm)
-            else -> MediaSwitch(vm, p, accent, mm)
+            else -> MediaSwitch(vm, accent, mm)
         }
     }
     val slots = (if (p.swapPanels) listOf(false to mediaSlot, true to navSlot) else listOf(true to navSlot, false to mediaSlot))
@@ -253,13 +253,13 @@ internal fun ShieldTile(hub: LauncherHub, pkg: String) = HeadUnitTheme(hub) {
 /** Swipeable sources: music (any active media session) and radio; follows the radio while it is the active source. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaSwitch(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) {
+private fun MediaSwitch(vm: LauncherHub, accent: Color, modifier: Modifier) {
     val r by vm.radio.state.collectAsStateWithLifecycle()
     val pager = rememberPagerState(initialPage = if (r.live) 1 else 0) { 2 }
     LaunchedEffect(r.live) { pager.animateScrollToPage(if (r.live) 1 else 0) }
     Column(modifier, Arrangement.spacedBy(Sp.s)) {
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = Sp.s) { page ->
-            if (page == 0) MediaCard(vm, p, accent, Modifier.fillMaxSize()) else RadioPanel(vm, accent, Modifier.fillMaxSize())
+            if (page == 0) MediaCard(vm, accent, Modifier.fillMaxSize()) else RadioPanel(vm, accent, Modifier.fillMaxSize())
         }
         Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
             repeat(2) { i ->
@@ -271,11 +271,12 @@ private fun MediaSwitch(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modi
 }
 
 @Composable
-private fun MediaCard(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) {
+private fun MediaCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
     val ctx = LocalContext.current
     val np by vm.media.state.collectAsStateWithLifecycle()
+    val bt by vm.media.btState.collectAsStateWithLifecycle()
     Column(
-        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable { (np.pkg ?: p.mediaPkg)?.let { Embedder.launch(ctx, it) } }.padding(Sp.l),
+        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable { vm.openNative(if (np.pkg != null && np.pkg == bt.pkg) NativeApp.BT else NativeApp.MUSIC) }.padding(Sp.l),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         if (!np.hasAccess) {
@@ -292,9 +293,6 @@ private fun MediaCard(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifi
             GlyphButton(G.PREV, TextHi, { vm.media.previous() }, Sp.touch + Sp.s, Ico.l)
             GlyphButton(if (np.playing) G.PAUSE else G.PLAY, accent, { vm.media.playPause() }, Sp.touch + Sp.xl, Ico.l + Sp.s)
             GlyphButton(G.NEXT, TextHi, { vm.media.next() }, Sp.touch + Sp.s, Ico.l)
-        }
-        (np.pkg ?: p.mediaPkg)?.let { src ->
-            Box(Modifier.padding(top = Sp.s).heightIn(min = Sp.touch).clickable { Embedder.launch(ctx, src) }.padding(horizontal = Sp.m), Alignment.Center) { Txt(str(R.string.media_open_source), T.caption, accent) }
         }
     }
 }

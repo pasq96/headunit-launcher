@@ -89,7 +89,12 @@ private fun HomeContent(vm: LauncherHub) {
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         // With the dock in the overlay service the in-activity dock stays a blank spacer of the same size (same panel geometry).
-        val dock = @Composable { if (vm.dockInOverlay) Box(dockSize(p)) else Dock(vm, p, apps, accent) }
+        // At start the overlay dock is not added yet: assume it will be (for a moment) so the in-activity dock never flashes and vanishes.
+        val ctx = LocalContext.current
+        var grace by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) { delay(2_000); grace = false }
+        val expectOverlay = grace && p.dockOverlay && com.pasq96.headunit.OverlayService.wanted(ctx)
+        val dock = @Composable { if (vm.dockInOverlay || expectOverlay) Box(dockSize(p)) else Dock(vm, p, apps, accent) }
         when (p.dock) {
             DockPos.BOTTOM -> Column(Modifier.fillMaxSize()) { Split(vm, p, accent, Modifier.weight(1f)); dock() }
             DockPos.LEFT -> Row(Modifier.fillMaxSize()) { dock(); Split(vm, p, accent, Modifier.weight(1f)) }

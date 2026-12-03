@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
             combine(vm.prefs.map { it.dimMode to it.nightAlpha }.distinctUntilChanged(), vm.lit, vm.reversing) { (mode, a), lit, rev -> (vm.dimOn(vm.prefs.value.copy(dimMode = mode), lit) && !rev) to a }
                 .distinctUntilChanged().collect { (on, a) -> CarTools.setNightOverlay(this@MainActivity, on, a) }
         }
-        lifecycleScope.launch { vm.prefs.map { it.dockOverlay }.distinctUntilChanged().collect { OverlayService.sync(this@MainActivity) } }
+        lifecycleScope.launch { vm.loadedPrefs.map { it.dockOverlay }.distinctUntilChanged().collect { OverlayService.sync(this@MainActivity) } }
 
         // Inline panels end up behind freeform apps: without the overlay permission ask for it once per run.
         lifecycleScope.launch {

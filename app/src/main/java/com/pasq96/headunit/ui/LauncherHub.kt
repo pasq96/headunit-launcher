@@ -61,6 +61,7 @@ import com.pasq96.headunit.system.IlluminationMonitor
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -89,6 +90,8 @@ class LauncherHub(private val app: Application) {
     /** False until the stored preferences arrived: the splash waits for it so the first frame is not drawn with defaults. */
     @Volatile var prefsLoaded = false; private set
     val prefs: StateFlow<Prefs> = store.prefs.onEach { prefsLoaded = true }.stateIn(scope, SharingStarted.Eagerly, Prefs())
+    /** [prefs] without the placeholder defaults emitted before the store has been read. */
+    val loadedPrefs: Flow<Prefs> = prefs.filter { prefsLoaded }
     val apps = MutableStateFlow<List<AppInfo>>(emptyList())
     /** Latest still of the nav / player app, shown in its panel. */
     val previews = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())

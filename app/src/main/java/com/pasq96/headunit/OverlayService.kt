@@ -83,12 +83,12 @@ class OverlayService : Service() {
         // the overlay compose tree sleeps with the screen: no sensor polling or recomposition while the unit is off
         owner.setActive(getSystemService(PowerManager::class.java).isInteractive)
         ContextCompat.registerReceiver(this, screenRx, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
-        scope.launch { hub.prefs.map { Triple(it.dockOverlay, it.dock, it.dockDp) }.distinctUntilChanged().collect { updateDock(hub.prefs.value) } }
+        scope.launch { hub.loadedPrefs.map { Triple(it.dockOverlay, it.dock, it.dockDp) }.distinctUntilChanged().collect { updateDock(hub.prefs.value) } }
         scope.launch { snapshotFlow { hub.hasOverlay() }.collect { updatePanels(it) } }
         watchForeground()
         scope.launch { hub.reversing.collect { reversing = it; updateDock(hub.prefs.value); updatePanels(hub.hasOverlay()); updateShields() } }
         scope.launch { snapshotFlow { hub.brightOverride }.collect { updateBrightness(it) } }
-        scope.launch { hub.prefs.map { listOf(it.embedWindows, it.panels, it.navPkg, it.mediaPkg, it.mediaMode) }.distinctUntilChanged().collect { updateShields() } }
+        scope.launch { hub.loadedPrefs.map { listOf(it.embedWindows, it.panels, it.navPkg, it.mediaPkg, it.mediaMode) }.distinctUntilChanged().collect { updateShields() } }
         scope.launch { snapshotFlow { Triple(hub.homeVisible, hub.hasOverlay(), hub.navRect to hub.mediaRect) }.debounce(100).collect { updateShields() } }
     }
 
@@ -153,10 +153,11 @@ class OverlayService : Service() {
         // the shared tracker in the hub does the usage-event reads; here only its result is applied
         launch { hub.tracker.resumes.collect { hub.tracker.top?.let { top -> fgPkg = top }; applyDockVisibility() } }
         launch { snapshotFlow { hub.screenOn }.collect { applyDockVisibility() } }
-        launch { hub.prefs.map { Triple(it.dockOverlay, it.dockHideFull, it.dockHideApps) }.distinctUntilChanged().collect { applyDockVisibility() } }
+        launch { hub.loadedPrefs.map { Triple(it.dockOverlay, it.dockHideFull, it.dockHideApps) }.distinctUntilChanged().collect { applyDockVisibility() } }
     }
 
     private fun updateDock(p: Prefs) {
+        if (!hub.prefsLoaded) return   // defaults would add a dock that is removed again a moment later (visible flicker)
         if (reversing) {
             // camera view: nothing of ours may sit above it; the dock stays "owned" so the in-activity one does not show
             dockView?.let { runCatching { wm.removeView(it) } }

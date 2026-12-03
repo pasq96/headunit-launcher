@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -93,6 +94,8 @@ import com.pasq96.headunit.system.InternalAdb
 import com.pasq96.headunit.system.PermissionGranter
 import com.pasq96.headunit.tools.CarTools
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -139,7 +142,7 @@ fun OverlayLayer(vm: LauncherHub) = HeadUnitTheme(vm) {
     val accent = Color(p.accentArgb)
     if (vm.drawer) Drawer(vm, p, apps, accent)
     if (vm.radioScreen) RadioScreen(vm, accent)
-    if (vm.settings) SettingsPanel(vm, p, apps, accent)
+    if (vm.settings) SettingsPanel(vm, apps, accent)
     vm.menuApp?.let { AppMenu(vm, p, it, accent) }
     vm.picker?.let { AppPicker(vm, p, apps, it, accent) }
     if (vm.colorPicker) ColorPicker(vm, p)
@@ -462,25 +465,27 @@ private const val MIN_V = 0.35f
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    FlowRow(modifier, Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { content() }
+    FlowRow(modifier, Arrangement.spacedBy(Sp.s), Arrangement.spacedBy(Sp.s)) { content() }
 
 @Composable
-private fun ThemeChips(vm: LauncherHub, p: Prefs, accent: Color) = ChipRow {
-    Chip(str(R.string.theme_dark), p.theme == ThemeMode.DARK, accent) { vm.setEnum(K.theme, ThemeMode.DARK) }
-    Chip(str(R.string.theme_light), p.theme == ThemeMode.LIGHT, accent) { vm.setEnum(K.theme, ThemeMode.LIGHT) }
-    Chip(str(R.string.theme_auto), p.theme == ThemeMode.AUTO, accent) { vm.setEnum(K.theme, ThemeMode.AUTO) }
+private fun ThemeChips(vm: LauncherHub, theme: ThemeMode, accent: Color) = ChipRow {
+    Chip(str(R.string.theme_dark), theme == ThemeMode.DARK, accent) { vm.setEnum(K.theme, ThemeMode.DARK) }
+    Chip(str(R.string.theme_light), theme == ThemeMode.LIGHT, accent) { vm.setEnum(K.theme, ThemeMode.LIGHT) }
+    Chip(str(R.string.theme_auto), theme == ThemeMode.AUTO, accent) { vm.setEnum(K.theme, ThemeMode.AUTO) }
 }
 
 @Composable
-private fun DimChips(vm: LauncherHub, p: Prefs, accent: Color) = ChipRow {
-    Chip(str(R.string.dim_off), p.dimMode == DimMode.OFF, accent) { vm.setEnum(K.dim, DimMode.OFF) }
-    Chip(str(R.string.dim_on), p.dimMode == DimMode.ON, accent) { vm.setEnum(K.dim, DimMode.ON) }
-    Chip(str(R.string.dim_auto), p.dimMode == DimMode.AUTO, accent) { vm.setEnum(K.dim, DimMode.AUTO) }
+private fun DimChips(vm: LauncherHub, dim: DimMode, accent: Color) = ChipRow {
+    Chip(str(R.string.dim_off), dim == DimMode.OFF, accent) { vm.setEnum(K.dim, DimMode.OFF) }
+    Chip(str(R.string.dim_on), dim == DimMode.ON, accent) { vm.setEnum(K.dim, DimMode.ON) }
+    Chip(str(R.string.dim_auto), dim == DimMode.AUTO, accent) { vm.setEnum(K.dim, DimMode.AUTO) }
 }
 
 @Composable
 private fun Stat(label: String, value: String, color: Color = TextHi, icon: G? = null) =
-    Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) { Labeled(label, icon, TextLo, 16, modifier = Modifier.weight(1f)); Txt(value, 16, color, bold = true) }
+    Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+        Labeled(label, icon, TextLo, modifier = Modifier.weight(1f)); Txt(value, T.bodyStrong, color)
+    }
 
 /** Live LED reading: collected here so a sensor tick recomposes this row only, not the whole panel. */
 @Composable
@@ -492,9 +497,36 @@ private fun LedStat(vm: LauncherHub) {
     )
 }
 
+// ---- settings: one composable per section, each collecting only its own slice of the prefs ----
+
+/** Prefs slice: the caller recomposes only when the selected value changes. */
 @Composable
-private fun SettingsPanel(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color) {
-    val ctx = LocalContext.current
+private fun <T> LauncherHub.slice(select: (Prefs) -> T): T {
+    val flow = remember { prefs.map(select).distinctUntilChanged() }
+    val v by flow.collectAsStateWithLifecycle(select(prefs.value))
+    return v
+}
+
+private data class LookS(val theme: ThemeMode, val lang: Lang, val accent: Int, val custom: Int)
+private data class LedS(val source: LedSource, val invert: Boolean, val dim: DimMode, val night: Float)
+private data class LayoutS(
+    val panels: Panels, val dock: DockPos, val dockDp: Int, val iconDp: Int, val labels: Boolean, val handle: Int, val ratio: Float, val swap: Boolean,
+)
+private data class DrawerS(
+    val horizontal: Boolean, val span: Int, val iconDp: Int, val sort: AppSort, val hidden: Int,
+    val hideStock: Boolean, val dev: Boolean, val labels: Boolean, val fill: Boolean,
+)
+private data class AppsS(val nav: String?, val media: String?, val mode: MediaMode)
+private data class RadioS(val presets: Int, val swc: Boolean, val fm: Int, val am: Int)
+private data class DockS(
+    val overlay: Boolean, val hideFull: Boolean, val hideApps: Int, val previews: Boolean, val embed: Boolean,
+    val h24: Boolean, val date: Boolean, val wifi: Boolean, val bt: Boolean,
+)
+private data class ToolsS(val interval: Int, val tempWarn: Int)
+private data class BootS(val auto: Boolean, val autoDelay: Int, val play: Boolean, val playDelay: Int, val resume: Boolean, val wakeDelay: Int)
+
+@Composable
+private fun SettingsPanel(vm: LauncherHub, apps: List<AppInfo>, accent: Color) {
     // Permission/status rows are re-read every time the user comes back from a system settings screen.
     var tick by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
@@ -502,216 +534,251 @@ private fun SettingsPanel(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent
         val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
         owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
     }
-    val appLabel = { pkg: String? -> pkg?.let { id -> apps.firstOrNull { it.pkg == id }?.label ?: id } }
-    val notSet = str(R.string.not_set)
-    val auto = str(R.string.auto)
+    val left: @Composable () -> Unit = {
+        LookSection(vm, accent); LedSection(vm, accent); LayoutSection(vm, accent); DrawerSection(vm, accent)
+    }
+    val right: @Composable () -> Unit = {
+        AppsSection(vm, apps, accent); RadioSection(vm, accent); DockSection(vm, accent); ToolsSection(vm, accent); BootSection(vm, accent)
+        AutograntSection(accent) { tick++ }
+        PermsSection(vm, accent, tick)
+    }
 
     Dim({ vm.settings = false }) {
         Column(
             Modifier.align(Alignment.Center).fillMaxWidth(0.92f).fillMaxHeight(0.94f).clip(RoundedCornerShape(Rad.l)).background(Surface)
-                .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState()).padding(24.dp),
+                .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState()).padding(Sp.xl),
         ) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Txt(str(R.string.settings_title), 26, bold = true, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(bottom = Sp.l), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+                Txt(str(R.string.settings_title), T.title, modifier = Modifier.weight(1f))
                 EmergencyBar(vm, Modifier.weight(2.4f))
                 GlyphButton(G.CLOSE, TextHi, { vm.settings = false })
             }
-
-            val blocks: List<@Composable () -> Unit> = listOf(
-                {
-            Section(str(R.string.sec_look), accent, G.THEME) {
-                SubLabel(str(R.string.theme_label)); ThemeChips(vm, p, accent)
-                SubLabel(str(R.string.lang_label))
-                ChipRow {
-                    Chip(str(R.string.lang_it), p.lang == Lang.IT, accent) { vm.setEnum(K.lang, Lang.IT) }
-                    Chip(str(R.string.lang_en), p.lang == Lang.EN, accent) { vm.setEnum(K.lang, Lang.EN) }
-                }
-                SubLabel(str(R.string.accent_label))
-                ChipRow {
-                    ACCENTS.forEachIndexed { i, c -> Swatch(Color(c), p.accent == i) { vm.set(K.accent, i) } }
-                    RainbowSwatch(p.accent == ACCENTS.size, Color(p.accentCustom)) { vm.colorPicker = true }
-                }
-            }
-                },
-                {
-            Section(str(R.string.sec_led), accent, G.LED) {
-                SubLabel(str(R.string.led_source))
-                ChipRow {
-                    Chip(str(R.string.src_all), p.ledSource == LedSource.AUTO, accent) { vm.setEnum(K.ledSource, LedSource.AUTO) }
-                    Chip(str(R.string.src_broadcast), p.ledSource == LedSource.BROADCAST, accent) { vm.setEnum(K.ledSource, LedSource.BROADCAST) }
-                    Chip(str(R.string.src_setting), p.ledSource == LedSource.SETTING, accent) { vm.setEnum(K.ledSource, LedSource.SETTING) }
-                    Chip(str(R.string.src_sysfs), p.ledSource == LedSource.SYSFS, accent) { vm.setEnum(K.ledSource, LedSource.SYSFS) }
-                }
-                ToggleRow(str(R.string.led_invert), p.ledInvert, accent, hint = str(R.string.led_invert_hint)) { vm.set(K.ledInvert, it) }
-                LedStat(vm)
-                Txt(str(R.string.led_hint), T.caption, TextLo, maxLines = 2)
-                SubLabel(str(R.string.dim_mode))
-                DimChips(vm, p, accent)
-                Txt(str(R.string.dim_strength, (p.nightAlpha * 100).roundToInt()), 16, TextLo)
-                var alpha by remember(p.nightAlpha) { mutableFloatStateOf((p.nightAlpha - 0.1f) / 0.75f) }
-                SimpleSlider(alpha, accent, { alpha = it }, onDone = { vm.set(K.nightAlpha, 0.1f + alpha * 0.75f) })
-            }
-                },
-                {
-            Section(str(R.string.sec_layout), accent, G.SPLIT) {
-                SubLabel(str(R.string.sec_panels))
-                ChipRow {
-                    Chip(str(R.string.panels_split), p.panels == Panels.BOTH, accent) { vm.setEnum(K.panels, Panels.BOTH) }
-                    Chip(str(R.string.panels_nav_only), p.panels == Panels.NAV, accent) { vm.setEnum(K.panels, Panels.NAV) }
-                    Chip(str(R.string.panels_player_only), p.panels == Panels.MEDIA, accent) { vm.setEnum(K.panels, Panels.MEDIA) }
-                }
-                SubLabel(str(R.string.dock_pos))
-                ChipRow {
-                    Chip(str(R.string.dock_bottom), p.dock == DockPos.BOTTOM, accent) { vm.setEnum(K.dock, DockPos.BOTTOM) }
-                    Chip(str(R.string.dock_left), p.dock == DockPos.LEFT, accent) { vm.setEnum(K.dock, DockPos.LEFT) }
-                    Chip(str(R.string.dock_right), p.dock == DockPos.RIGHT, accent) { vm.setEnum(K.dock, DockPos.RIGHT) }
-                }
-                StepRow(str(R.string.dock_thickness), "${p.dockDp} dp", accent, { vm.set(K.dockDp, p.dockDp - 8) }, { vm.set(K.dockDp, p.dockDp + 8) })
-                StepRow(str(R.string.dock_icon_size), "${p.iconDp} dp", accent, { vm.set(K.iconDp, p.iconDp - 4) }, { vm.set(K.iconDp, p.iconDp + 4) })
-                ToggleRow(str(R.string.dock_labels), p.dockLabels, accent) { vm.set(K.labels, it) }
-                StepRow(str(R.string.divider_width), "${p.handleDp} dp", accent, { vm.set(K.handle, p.handleDp - 4) }, { vm.set(K.handle, p.handleDp + 4) })
-                StepRow(str(R.string.split_ratio), "${(p.ratio * 100).roundToInt()}/${100 - (p.ratio * 100).roundToInt()}", accent,
-                    { vm.set(K.ratio, p.ratio - 0.05f) }, { vm.set(K.ratio, p.ratio + 0.05f) })
-                ToggleRow(str(R.string.swap_panels), p.swapPanels, accent, hint = str(R.string.swap_panels_hint)) { vm.set(K.swap, it) }
-            }
-                },
-                {
-            Section(str(R.string.sec_drawer), accent, G.GRID) {
-                ChipRow {
-                    Chip(str(R.string.drawer_vertical), !p.drawerHorizontal, accent) { vm.set(K.drawerH, false) }
-                    Chip(str(R.string.drawer_horizontal), p.drawerHorizontal, accent) { vm.set(K.drawerH, true) }
-                }
-                StepRow(str(if (p.drawerHorizontal) R.string.drawer_rows else R.string.drawer_cols), if (p.drawerSpan == 0) auto else "${p.drawerSpan}", accent,
-                    { vm.set(K.drawerSpan, p.drawerSpan - 1) }, { vm.set(K.drawerSpan, p.drawerSpan + 1) })
-                StepRow(str(R.string.drawer_icon_size), "${p.drawerIconDp} dp", accent, { vm.set(K.drawerIcon, p.drawerIconDp - 8) }, { vm.set(K.drawerIcon, p.drawerIconDp + 8) })
-                SubLabel(str(R.string.drawer_sort))
-                ChipRow {
-                    Chip(str(R.string.sort_alpha), p.sort == AppSort.ALPHA, accent) { vm.setEnum(K.sort, AppSort.ALPHA) }
-                    Chip(str(R.string.sort_usage), p.sort == AppSort.USAGE, accent) { vm.setEnum(K.sort, AppSort.USAGE) }
-                    Chip(str(R.string.sort_custom), p.sort == AppSort.CUSTOM, accent) { vm.enableCustomOrder() }
-                }
-                ChooseRow(str(R.string.drawer_manage), str(R.string.drawer_hidden_count, p.hidden.size), accent) { vm.manager = true }
-                ToggleRow(str(R.string.hide_stock), p.hideStock, accent, hint = str(R.string.hide_stock_hint)) { vm.set(K.hideStock, it) }
-                ToggleRow(str(R.string.drawer_dev_show), p.drawerDev, accent) { vm.set(K.drawerDev, it) }
-                ToggleRow(str(R.string.drawer_labels), p.drawerLabels, accent) { vm.set(K.drawerLabels, it) }
-                ToggleRow(str(R.string.drawer_fill), p.drawerFill, accent, hint = str(R.string.drawer_fill_hint)) { vm.set(K.drawerFill, it) }
-            }
-                },
-                {
-            Section(str(R.string.sec_apps), accent, G.NAV) {
-                ChooseRow(str(R.string.navigator), appLabel(p.navPkg) ?: notSet, accent) { vm.picker = PickerKind.NAV }
-                ChooseRow(str(R.string.player), appLabel(p.mediaPkg) ?: notSet, accent) { vm.picker = PickerKind.PLAYER }
-                Txt(str(R.string.apps_hint), 14, TextLo)
-                ChipRow(Modifier.padding(top = 8.dp)) {
-                    Chip(str(R.string.mode_widget), p.mediaMode == MediaMode.WIDGET, accent) { vm.setEnum(K.mode, MediaMode.WIDGET) }
-                    Chip(str(R.string.mode_app_embedded), p.mediaMode == MediaMode.EMBED, accent) { vm.setEnum(K.mode, MediaMode.EMBED) }
-                    Chip(str(R.string.mode_radio_native), p.mediaMode == MediaMode.RADIO, accent) { vm.setEnum(K.mode, MediaMode.RADIO) }
-                }
-            }
-                },
-                {
-            Section(str(R.string.sec_radio), accent, G.RADIO) {
-                StepRow(str(R.string.radio_preset_count), "${p.presetCount}", accent, { vm.set(K.presetCount, (p.presetCount - 5).coerceAtLeast(5)) }, { vm.set(K.presetCount, (p.presetCount + 5).coerceAtMost(PRESET_MAX)) })
-                if (vm.radio.canTune) {
-                ToggleRow(str(R.string.swc_seek), p.swcSeek, accent) { vm.set(K.swcSeek, it) }
-                SubLabel(str(R.string.fm_step))
-                ChipRow {
-                    listOf(50, 100, 200).forEach { k -> Chip("$k kHz", p.fmStepKhz == k, accent) { vm.set(K.fmStep, k) } }
-                }
-                SubLabel(str(R.string.am_step))
-                ChipRow {
-                    listOf(9, 10).forEach { k -> Chip("$k kHz", p.amStepKhz == k, accent) { vm.set(K.amStep, k) } }
-                }
-                ChipRow(Modifier.padding(top = 8.dp)) {
-                    Chip(str(R.string.presets_import), false, accent, icon = G.DATA) { vm.importStockPresets() }
-                    Chip(str(R.string.radio_open_stock), false, accent, icon = G.RADIO) { vm.closeOverlays(); vm.radio.openStockApp() }
-                }
-                } else ChipRow {
-                    Chip(str(R.string.radio_open_stock), false, accent, icon = G.RADIO) { vm.closeOverlays(); vm.radio.openStockApp() }
-                }
-            }
-                },
-                {
-            Section(str(R.string.sec_dock), accent, G.DOCK) {
-                ToggleRow(str(R.string.dock_overlay), p.dockOverlay, accent, hint = str(R.string.dock_overlay_hint)) { vm.set(K.dockOverlay, it) }
-                ToggleRow(str(R.string.dock_hide_full), p.dockHideFull, accent, hint = str(R.string.dock_hide_full_hint)) { vm.set(K.dockHideFull, it) }
-                if (p.dockHideFull) ChooseRow(str(R.string.dock_hide_apps), str(R.string.dock_hide_apps_count, p.dockHideApps.size), accent) { vm.hideManager = true }
-                ToggleRow(str(R.string.previews), p.previews, accent, hint = str(R.string.previews_hint)) { vm.set(K.previews, it) }
-                ToggleRow(str(R.string.embed_windows), p.embedWindows, accent, hint = str(R.string.embed_windows_hint)) { vm.set(K.embedWindows, it) }
-                ToggleRow(str(R.string.clock_24h), p.clock24h, accent) { vm.set(K.clock24, it) }
-                ToggleRow(str(R.string.show_date), p.showDate, accent) { vm.set(K.date, it) }
-                ToggleRow(str(R.string.show_wifi), p.showWifi, accent) { vm.set(K.wifi, it) }
-                ToggleRow(str(R.string.show_bt), p.showBt, accent) { vm.set(K.bt, it) }
-            }
-                },
-                {
-            Section(str(R.string.sec_cartools), accent, G.GAUGE) {
-                StepRow(str(R.string.sensor_interval), "${p.toolsIntervalSec} s", accent, { vm.set(K.interval, p.toolsIntervalSec - 1) }, { vm.set(K.interval, p.toolsIntervalSec + 1) })
-                StepRow(str(R.string.temp_warn), "${p.tempWarnC} °C", accent, { vm.set(K.tempWarn, p.tempWarnC - 5) }, { vm.set(K.tempWarn, p.tempWarnC + 5) })
-            }
-                },
-                {
-            Section(str(R.string.sec_boot), accent, G.POWER) {
-                ToggleRow(str(R.string.auto_start), p.autoStart, accent) { vm.set(K.auto, it) }
-                StepRow(str(R.string.auto_start_delay), "${p.autoStartDelaySec} s", accent, { vm.set(K.autoDelay, p.autoStartDelaySec - 1) }, { vm.set(K.autoDelay, p.autoStartDelaySec + 1) })
-                ToggleRow(str(R.string.auto_play), p.autoPlay, accent) { vm.set(K.play, it) }
-                StepRow(str(R.string.auto_play_delay), "${p.autoPlayDelaySec} s", accent, { vm.set(K.playDelay, p.autoPlayDelaySec - 1) }, { vm.set(K.playDelay, p.autoPlayDelaySec + 1) })
-                ToggleRow(str(R.string.resume_on_wake), p.resumeOnWake, accent) { vm.set(K.resume, it) }
-                StepRow(str(R.string.wake_delay), "${p.wakeDelaySec} s", accent, { vm.set(K.wakeDelay, p.wakeDelaySec - 1) }, { vm.set(K.wakeDelay, p.wakeDelaySec + 1) })
-            }
-                },
-                {
-            Section(str(R.string.sec_autogrant), accent, G.SHIELD) {
-                var busy by remember { mutableStateOf(false) }
-                var report by remember { mutableStateOf<PermissionGranter.Report?>(null) }
-                val scope = rememberCoroutineScope()
-                Txt(str(R.string.autogrant_hint), 14, TextLo, maxLines = 4, modifier = Modifier.padding(bottom = 8.dp))
-                Chip(str(if (busy) R.string.autogrant_busy else R.string.autogrant_run), false, accent, icon = G.SHIELD) {
-                    if (!busy) {
-                        busy = true
-                        scope.launch { report = withContext(Dispatchers.IO) { PermissionGranter.run(ctx) }; busy = false; tick++ }
-                    }
-                }
-                report?.let { r ->
-                    r.fail?.let { Banner(BannerKind.WARN, str(if (it == InternalAdb.Fail.AUTH) R.string.autogrant_err_auth else R.string.autogrant_err_connect), Modifier.padding(top = Sp.s)) }
-                    r.steps.forEach { (label, ok) -> Stat(str(label), str(if (ok) R.string.perm_ok else R.string.autogrant_fail), if (ok) accent else Warn, if (ok) G.CHECK else G.WARN) }
-                }
-            }
-                },
-                {
-            Section(str(R.string.sec_perms), accent, G.SHIELD) {
-                val overlay = remember(tick) { Settings.canDrawOverlays(ctx) }
-                val write = remember(tick) { CarTools.canWriteSettings(ctx) }
-                val listener = remember(tick) { vm.media.hasAccess() }
-                val freeform = remember(tick) { Embedder.freeformEnabled(ctx) }
-                PermRow(str(R.string.perm_overlay), overlay, accent) { vm.closeOverlays(); openOverlayAccess(ctx) }
-                PermRow(str(R.string.perm_write), write, accent) { vm.closeOverlays(); openWriteSettings(ctx) }
-                PermRow(str(R.string.perm_listener), listener, accent) { vm.closeOverlays(); openNotificationAccess(ctx) }
-                PermRow(str(R.string.perm_usage), null, accent) { vm.closeOverlays(); openUsageAccess(ctx) }
-                Stat(str(R.string.freeform_windows), str(if (freeform) R.string.freeform_on else R.string.freeform_off), if (freeform) accent else Warn)
-            }
-                },
-            )
             if (LocalConfiguration.current.screenWidthDp >= 800) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(32.dp)) {
-                    Column(Modifier.weight(1f)) { blocks.take(4).forEach { it() } }
-                    Column(Modifier.weight(1f)) { blocks.drop(4).forEach { it() } }
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.xxl)) {
+                    Column(Modifier.weight(1f)) { left() }
+                    Column(Modifier.weight(1f)) { right() }
                 }
-            } else blocks.forEach { it() }
+            } else { left(); right() }
         }
     }
 }
 
 @Composable
-private fun ChooseRow(label: String, value: String, accent: Color, icon: G? = null, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().height(Sp.touch).clickable(onClick = onClick), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
-        Labeled(label, icon, TextHi, 16, modifier = Modifier.weight(1f))
-        Txt(value, 16, TextLo, modifier = Modifier.widthIn(max = 140.dp)); Txt(str(R.string.choose), 16, accent, bold = true)
+private fun LookSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { LookS(it.theme, it.lang, it.accent, it.accentCustom) }
+    Section(str(R.string.sec_look), accent, G.THEME) {
+        SubLabel(str(R.string.theme_label)); ThemeChips(vm, s.theme, accent)
+        SubLabel(str(R.string.lang_label))
+        ChipRow {
+            Chip(str(R.string.lang_it), s.lang == Lang.IT, accent) { vm.setEnum(K.lang, Lang.IT) }
+            Chip(str(R.string.lang_en), s.lang == Lang.EN, accent) { vm.setEnum(K.lang, Lang.EN) }
+        }
+        SubLabel(str(R.string.accent_label))
+        ChipRow {
+            ACCENTS.forEachIndexed { i, c -> Swatch(Color(c), s.accent == i) { vm.set(K.accent, i) } }
+            RainbowSwatch(s.accent == ACCENTS.size, Color(s.custom)) { vm.colorPicker = true }
+        }
     }
+}
 
 @Composable
-private fun PermRow(label: String, ok: Boolean?, accent: Color, icon: G? = null, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().height(Sp.touch).clickable(onClick = onClick), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
-        Labeled(label, icon, TextHi, 16, modifier = Modifier.weight(1f))
-        Txt(str(when (ok) { true -> R.string.perm_ok; false -> R.string.perm_grant; null -> R.string.perm_open }), 17, if (ok == true) accent else Warn, bold = true)
+private fun LedSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { LedS(it.ledSource, it.ledInvert, it.dimMode, it.nightAlpha) }
+    Section(str(R.string.sec_led), accent, G.LED) {
+        SubLabel(str(R.string.led_source))
+        ChipRow {
+            Chip(str(R.string.src_all), s.source == LedSource.AUTO, accent) { vm.setEnum(K.ledSource, LedSource.AUTO) }
+            Chip(str(R.string.src_broadcast), s.source == LedSource.BROADCAST, accent) { vm.setEnum(K.ledSource, LedSource.BROADCAST) }
+            Chip(str(R.string.src_setting), s.source == LedSource.SETTING, accent) { vm.setEnum(K.ledSource, LedSource.SETTING) }
+        }
+        ToggleRow(str(R.string.led_invert), s.invert, accent, hint = str(R.string.led_invert_hint)) { vm.set(K.ledInvert, it) }
+        LedStat(vm)
+        Txt(str(R.string.led_hint), T.caption, TextLo, maxLines = 2)
+        SubLabel(str(R.string.dim_mode))
+        DimChips(vm, s.dim, accent)
+        Txt(str(R.string.dim_strength, (s.night * 100).roundToInt()), T.body, TextLo)
+        var alpha by remember(s.night) { mutableFloatStateOf((s.night - 0.1f) / 0.75f) }
+        SimpleSlider(alpha, accent, { alpha = it }, onDone = { vm.set(K.nightAlpha, 0.1f + alpha * 0.75f) })
+    }
+}
+
+@Composable
+private fun LayoutSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { LayoutS(it.panels, it.dock, it.dockDp, it.iconDp, it.dockLabels, it.handleDp, it.ratio, it.swapPanels) }
+    Section(str(R.string.sec_layout), accent, G.SPLIT) {
+        SubLabel(str(R.string.sec_panels))
+        ChipRow {
+            Chip(str(R.string.panels_split), s.panels == Panels.BOTH, accent) { vm.setEnum(K.panels, Panels.BOTH) }
+            Chip(str(R.string.panels_nav_only), s.panels == Panels.NAV, accent) { vm.setEnum(K.panels, Panels.NAV) }
+            Chip(str(R.string.panels_player_only), s.panels == Panels.MEDIA, accent) { vm.setEnum(K.panels, Panels.MEDIA) }
+        }
+        SubLabel(str(R.string.dock_pos))
+        ChipRow {
+            Chip(str(R.string.dock_bottom), s.dock == DockPos.BOTTOM, accent) { vm.setEnum(K.dock, DockPos.BOTTOM) }
+            Chip(str(R.string.dock_left), s.dock == DockPos.LEFT, accent) { vm.setEnum(K.dock, DockPos.LEFT) }
+            Chip(str(R.string.dock_right), s.dock == DockPos.RIGHT, accent) { vm.setEnum(K.dock, DockPos.RIGHT) }
+        }
+        StepRow(str(R.string.dock_thickness), "${s.dockDp} dp", accent, { vm.set(K.dockDp, s.dockDp - 8) }, { vm.set(K.dockDp, s.dockDp + 8) })
+        StepRow(str(R.string.dock_icon_size), "${s.iconDp} dp", accent, { vm.set(K.iconDp, s.iconDp - 4) }, { vm.set(K.iconDp, s.iconDp + 4) })
+        ToggleRow(str(R.string.dock_labels), s.labels, accent) { vm.set(K.labels, it) }
+        StepRow(str(R.string.divider_width), "${s.handle} dp", accent, { vm.set(K.handle, s.handle - 4) }, { vm.set(K.handle, s.handle + 4) })
+        StepRow(str(R.string.split_ratio), "${(s.ratio * 100).roundToInt()}/${100 - (s.ratio * 100).roundToInt()}", accent,
+            { vm.set(K.ratio, s.ratio - 0.05f) }, { vm.set(K.ratio, s.ratio + 0.05f) })
+        ToggleRow(str(R.string.swap_panels), s.swap, accent, hint = str(R.string.swap_panels_hint)) { vm.set(K.swap, it) }
+    }
+}
+
+@Composable
+private fun DrawerSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { DrawerS(it.drawerHorizontal, it.drawerSpan, it.drawerIconDp, it.sort, it.hidden.size, it.hideStock, it.drawerDev, it.drawerLabels, it.drawerFill) }
+    val auto = str(R.string.auto)
+    Section(str(R.string.sec_drawer), accent, G.GRID) {
+        ChipRow {
+            Chip(str(R.string.drawer_vertical), !s.horizontal, accent) { vm.set(K.drawerH, false) }
+            Chip(str(R.string.drawer_horizontal), s.horizontal, accent) { vm.set(K.drawerH, true) }
+        }
+        StepRow(str(if (s.horizontal) R.string.drawer_rows else R.string.drawer_cols), if (s.span == 0) auto else "${s.span}", accent,
+            { vm.set(K.drawerSpan, s.span - 1) }, { vm.set(K.drawerSpan, s.span + 1) })
+        StepRow(str(R.string.drawer_icon_size), "${s.iconDp} dp", accent, { vm.set(K.drawerIcon, s.iconDp - 8) }, { vm.set(K.drawerIcon, s.iconDp + 8) })
+        SubLabel(str(R.string.drawer_sort))
+        ChipRow {
+            Chip(str(R.string.sort_alpha), s.sort == AppSort.ALPHA, accent) { vm.setEnum(K.sort, AppSort.ALPHA) }
+            Chip(str(R.string.sort_usage), s.sort == AppSort.USAGE, accent) { vm.setEnum(K.sort, AppSort.USAGE) }
+            Chip(str(R.string.sort_custom), s.sort == AppSort.CUSTOM, accent) { vm.enableCustomOrder() }
+        }
+        ChooseRow(str(R.string.drawer_manage), str(R.string.drawer_hidden_count, s.hidden), accent) { vm.manager = true }
+        ToggleRow(str(R.string.hide_stock), s.hideStock, accent, hint = str(R.string.hide_stock_hint)) { vm.set(K.hideStock, it) }
+        ToggleRow(str(R.string.drawer_dev_show), s.dev, accent) { vm.set(K.drawerDev, it) }
+        ToggleRow(str(R.string.drawer_labels), s.labels, accent) { vm.set(K.drawerLabels, it) }
+        ToggleRow(str(R.string.drawer_fill), s.fill, accent, hint = str(R.string.drawer_fill_hint)) { vm.set(K.drawerFill, it) }
+    }
+}
+
+@Composable
+private fun AppsSection(vm: LauncherHub, apps: List<AppInfo>, accent: Color) {
+    val s = vm.slice { AppsS(it.navPkg, it.mediaPkg, it.mediaMode) }
+    val notSet = str(R.string.not_set)
+    val label = { pkg: String? -> pkg?.let { id -> apps.firstOrNull { it.pkg == id }?.label ?: id } ?: notSet }
+    Section(str(R.string.sec_apps), accent, G.NAV) {
+        ChooseRow(str(R.string.navigator), label(s.nav), accent) { vm.picker = PickerKind.NAV }
+        ChooseRow(str(R.string.player), label(s.media), accent) { vm.picker = PickerKind.PLAYER }
+        Txt(str(R.string.apps_hint), T.caption, TextLo)
+        ChipRow(Modifier.padding(top = Sp.s)) {
+            Chip(str(R.string.mode_widget), s.mode == MediaMode.WIDGET, accent) { vm.setEnum(K.mode, MediaMode.WIDGET) }
+            Chip(str(R.string.mode_app_embedded), s.mode == MediaMode.EMBED, accent) { vm.setEnum(K.mode, MediaMode.EMBED) }
+            Chip(str(R.string.mode_radio_native), s.mode == MediaMode.RADIO, accent) { vm.setEnum(K.mode, MediaMode.RADIO) }
+        }
+    }
+}
+
+@Composable
+private fun RadioSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { RadioS(it.presetCount, it.swcSeek, it.fmStepKhz, it.amStepKhz) }
+    Section(str(R.string.sec_radio), accent, G.RADIO) {
+        StepRow(str(R.string.radio_preset_count), "${s.presets}", accent,
+            { vm.set(K.presetCount, (s.presets - 5).coerceAtLeast(5)) }, { vm.set(K.presetCount, (s.presets + 5).coerceAtMost(PRESET_MAX)) })
+        if (vm.radio.canTune) {
+            ToggleRow(str(R.string.swc_seek), s.swc, accent) { vm.set(K.swcSeek, it) }
+            SubLabel(str(R.string.fm_step))
+            ChipRow { listOf(50, 100, 200).forEach { k -> Chip("$k kHz", s.fm == k, accent) { vm.set(K.fmStep, k) } } }
+            SubLabel(str(R.string.am_step))
+            ChipRow { listOf(9, 10).forEach { k -> Chip("$k kHz", s.am == k, accent) { vm.set(K.amStep, k) } } }
+            ChipRow(Modifier.padding(top = Sp.s)) {
+                Chip(str(R.string.presets_import), false, accent, icon = G.DATA) { vm.importStockPresets() }
+                Chip(str(R.string.radio_open_stock), false, accent, icon = G.RADIO) { vm.closeOverlays(); vm.radio.openStockApp() }
+            }
+        } else ChipRow {
+            Chip(str(R.string.radio_open_stock), false, accent, icon = G.RADIO) { vm.closeOverlays(); vm.radio.openStockApp() }
+        }
+    }
+}
+
+@Composable
+private fun DockSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { DockS(it.dockOverlay, it.dockHideFull, it.dockHideApps.size, it.previews, it.embedWindows, it.clock24h, it.showDate, it.showWifi, it.showBt) }
+    Section(str(R.string.sec_dock), accent, G.DOCK) {
+        ToggleRow(str(R.string.dock_overlay), s.overlay, accent, hint = str(R.string.dock_overlay_hint)) { vm.set(K.dockOverlay, it) }
+        ToggleRow(str(R.string.dock_hide_full), s.hideFull, accent, hint = str(R.string.dock_hide_full_hint)) { vm.set(K.dockHideFull, it) }
+        if (s.hideFull) ChooseRow(str(R.string.dock_hide_apps), str(R.string.dock_hide_apps_count, s.hideApps), accent) { vm.hideManager = true }
+        ToggleRow(str(R.string.previews), s.previews, accent, hint = str(R.string.previews_hint)) { vm.set(K.previews, it) }
+        ToggleRow(str(R.string.embed_windows), s.embed, accent, hint = str(R.string.embed_windows_hint)) { vm.set(K.embedWindows, it) }
+        ToggleRow(str(R.string.clock_24h), s.h24, accent) { vm.set(K.clock24, it) }
+        ToggleRow(str(R.string.show_date), s.date, accent) { vm.set(K.date, it) }
+        ToggleRow(str(R.string.show_wifi), s.wifi, accent) { vm.set(K.wifi, it) }
+        ToggleRow(str(R.string.show_bt), s.bt, accent) { vm.set(K.bt, it) }
+    }
+}
+
+@Composable
+private fun ToolsSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { ToolsS(it.toolsIntervalSec, it.tempWarnC) }
+    Section(str(R.string.sec_cartools), accent, G.GAUGE) {
+        StepRow(str(R.string.sensor_interval), "${s.interval} s", accent, { vm.set(K.interval, s.interval - 1) }, { vm.set(K.interval, s.interval + 1) })
+        StepRow(str(R.string.temp_warn), "${s.tempWarn} °C", accent, { vm.set(K.tempWarn, s.tempWarn - 5) }, { vm.set(K.tempWarn, s.tempWarn + 5) })
+    }
+}
+
+@Composable
+private fun BootSection(vm: LauncherHub, accent: Color) {
+    val s = vm.slice { BootS(it.autoStart, it.autoStartDelaySec, it.autoPlay, it.autoPlayDelaySec, it.resumeOnWake, it.wakeDelaySec) }
+    Section(str(R.string.sec_boot), accent, G.POWER) {
+        ToggleRow(str(R.string.auto_start), s.auto, accent) { vm.set(K.auto, it) }
+        StepRow(str(R.string.auto_start_delay), "${s.autoDelay} s", accent, { vm.set(K.autoDelay, s.autoDelay - 1) }, { vm.set(K.autoDelay, s.autoDelay + 1) })
+        ToggleRow(str(R.string.auto_play), s.play, accent) { vm.set(K.play, it) }
+        StepRow(str(R.string.auto_play_delay), "${s.playDelay} s", accent, { vm.set(K.playDelay, s.playDelay - 1) }, { vm.set(K.playDelay, s.playDelay + 1) })
+        ToggleRow(str(R.string.resume_on_wake), s.resume, accent) { vm.set(K.resume, it) }
+        StepRow(str(R.string.wake_delay), "${s.wakeDelay} s", accent, { vm.set(K.wakeDelay, s.wakeDelay - 1) }, { vm.set(K.wakeDelay, s.wakeDelay + 1) })
+    }
+}
+
+@Composable
+private fun AutograntSection(accent: Color, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    var busy by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<PermissionGranter.Report?>(null) }
+    val scope = rememberCoroutineScope()
+    Section(str(R.string.sec_autogrant), accent, G.SHIELD) {
+        Txt(str(R.string.autogrant_hint), T.caption, TextLo, maxLines = 4, modifier = Modifier.padding(bottom = Sp.s))
+        Chip(str(if (busy) R.string.autogrant_busy else R.string.autogrant_run), false, accent, icon = G.SHIELD) {
+            if (!busy) {
+                busy = true
+                scope.launch { report = withContext(Dispatchers.IO) { PermissionGranter.run(ctx) }; busy = false; onDone() }
+            }
+        }
+        report?.let { r ->
+            r.fail?.let { Banner(BannerKind.WARN, str(if (it == InternalAdb.Fail.AUTH) R.string.autogrant_err_auth else R.string.autogrant_err_connect), Modifier.padding(top = Sp.s)) }
+            r.steps.forEach { (label, ok) -> Stat(str(label), str(if (ok) R.string.perm_ok else R.string.autogrant_fail), if (ok) Ok else Warn, if (ok) G.CHECK else G.WARN) }
+        }
+    }
+}
+
+@Composable
+private fun PermsSection(vm: LauncherHub, accent: Color, tick: Int) {
+    val ctx = LocalContext.current
+    val overlay = remember(tick) { Settings.canDrawOverlays(ctx) }
+    val write = remember(tick) { CarTools.canWriteSettings(ctx) }
+    val listener = remember(tick) { vm.media.hasAccess() }
+    val freeform = remember(tick) { Embedder.freeformEnabled(ctx) }
+    Section(str(R.string.sec_perms), accent, G.SHIELD) {
+        PermRow(str(R.string.perm_overlay), overlay) { vm.closeOverlays(); openOverlayAccess(ctx) }
+        PermRow(str(R.string.perm_write), write) { vm.closeOverlays(); openWriteSettings(ctx) }
+        PermRow(str(R.string.perm_listener), listener) { vm.closeOverlays(); openNotificationAccess(ctx) }
+        PermRow(str(R.string.perm_usage), null) { vm.closeOverlays(); openUsageAccess(ctx) }
+        Stat(str(R.string.freeform_windows), str(if (freeform) R.string.freeform_on else R.string.freeform_off), if (freeform) Ok else Warn)
+    }
+}
+
+@Composable
+private fun ChooseRow(label: String, value: String, accent: Color, icon: G? = null, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().height(Sp.touch).clickable(role = Role.Button, onClick = onClick), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+        Labeled(label, icon, TextHi, modifier = Modifier.weight(1f))
+        Txt(value, T.body, TextLo, modifier = Modifier.widthIn(max = 140.dp)); Txt(str(R.string.choose), T.bodyStrong, accent)
+    }
+
+/** Permission state row: green when granted, red when missing, neutral when it cannot be queried. */
+@Composable
+private fun PermRow(label: String, ok: Boolean?, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().height(Sp.touch).clickable(role = Role.Button, onClick = onClick), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+        Labeled(label, null, TextHi, modifier = Modifier.weight(1f))
+        Txt(str(when (ok) { true -> R.string.perm_ok; false -> R.string.perm_grant; null -> R.string.perm_open }), T.bodyStrong, if (ok == true) Ok else Warn)
     }

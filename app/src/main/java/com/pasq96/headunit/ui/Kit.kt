@@ -258,7 +258,7 @@ private fun DrawScope.drawGlyph(g: G, c: Color) {
 }
 
 @Composable
-fun Labeled(label: String, icon: G?, color: Color, size: Int = 17, bold: Boolean = false, glyph: Dp = 24.dp, modifier: Modifier = Modifier) =
+fun Labeled(label: String, icon: G?, color: Color, size: Int = T.body.size, bold: Boolean = false, glyph: Dp = 24.dp, modifier: Modifier = Modifier) =
     Row(modifier, Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
         if (icon != null) Glyph(icon, color, glyph)
         Txt(label, size, color, bold, Modifier.weight(1f, fill = false))

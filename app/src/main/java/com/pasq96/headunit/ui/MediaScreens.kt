@@ -3,7 +3,7 @@ package com.pasq96.headunit.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.StrictMode
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pasq96.headunit.R
 import com.pasq96.headunit.files.FileOps
@@ -284,8 +285,8 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
     val ctx = LocalContext.current
     val np by vm.media.btState.collectAsStateWithLifecycle()
     val linked by vm.media.btLinked.collectAsStateWithLifecycle()
-    var tick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) { while (true) { tick = System.currentTimeMillis(); delay(500) } }
+    var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while (true) { tick = SystemClock.elapsedRealtime(); delay(500) } }
     val source = remember(np.pkg) { np.pkg?.let { runCatching { ctx.packageManager.run { getApplicationLabel(getApplicationInfo(it, 0)).toString() } }.getOrNull() } }
     NativeFrame(vm, str(R.string.app_btmusic)) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -299,10 +300,9 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
                     if (!linked) Chip(str(R.string.bt_settings), false, accent, icon = G.BT) { ctx.openOutside(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                 }
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    tick.let { }  // recompute the extrapolated position twice a second
                     PlayerCard(
                         np.art, np.title ?: "", listOfNotNull(np.artist, np.album).filter { it.isNotBlank() }.joinToString(" · "),
-                        np.position(), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) },
+                        np.position(tick), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) },
                     ) {
                         GlyphButton(G.PREV, TextHi, { vm.media.btPrevious() }, glyph = 42.dp)
                         PlayButton(np.playing, accent) { vm.media.btPlayPause() }
@@ -326,11 +326,19 @@ private sealed interface FileDialog {
     data object Search : FileDialog
 }
 
-/** Opens [f] with whatever app handles its type; file:// is allowed for this launch since the app ships no FileProvider. */
-private fun openFile(ctx: Context, f: File): Boolean {
-    StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
-    return ctx.openOutside(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.fromFile(f), FileOps.mime(f)))
+/** Opens [f] with whatever app handles its type, through the FileProvider; 0 on success, else a string resource. */
+private fun openFile(ctx: Context, f: File): Int {
+    val mime = FileOps.mime(f)
+    if (mime == APK_MIME && !ctx.packageManager.canRequestPackageInstalls()) {
+        ctx.openOutside(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+        return R.string.files_install_allow
+    }
+    val uri = runCatching { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f) }.getOrNull() ?: return R.string.files_no_app
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return if (ctx.openOutside(view)) 0 else R.string.files_no_app
 }
+
+private const val APK_MIME = "application/vnd.android.package-archive"
 
 @Composable
 private fun DialogCard(accent: Color, title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -457,7 +465,7 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                                         val q = rows.filter { it.isAudio() }
                                         mp.play(q.map { Track(Uri.fromFile(it), it.nameWithoutExtension, "", it.parentFile?.name.orEmpty(), it.path) }, q.indexOf(f))
                                     }
-                                    else -> if (!openFile(ctx, f)) msg = R.string.files_no_app
+                                    else -> msg = openFile(ctx, f).takeIf { it != 0 }
                                 }
                             }, { selecting = true; selected = selected + f.path })
                         }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="music_channel">Music playback</string>
+    <string name="files_install_allow">Allow installs from this app, then open the file again</string>
+    <string name="files_sort_name">Name</string>
+    <string name="files_sort_size">Size</string>
+    <string name="files_sort_date">Date</string>
+    <string name="files_hidden">Hidden</string>
+    <string name="files_working_pct">Working… %1$d%%</string>
+    <string name="bt_autoplay">Autoplay</string>
+    <string name="bt_queue">Queue</string>
+    <string name="bt_queue_back">Player</string>
+</resources>

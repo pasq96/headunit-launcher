@@ -17,20 +17,33 @@ object FileOps {
 
     fun mime(f: File): String = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
 
-    /** Copy ([move] = false) or move [srcs] into [dstDir]; cancellable between chunks. */
-    suspend fun paste(ctx: Context, srcs: List<File>, dstDir: File, move: Boolean): Int {
+    /** Bytes copied so far against [total]; [onPercent] fires only when the whole percentage changes. */
+    private class Progress(val total: Long, val onPercent: (Int) -> Unit) {
+        private var done = 0L
+        private var last = -1
+        fun add(n: Int) {
+            done += n
+            val p = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 100
+            if (p != last) { last = p; onPercent(p) }
+        }
+    }
+
+    /** Copy ([move] = false) or move [srcs] into [dstDir]; cancellable between chunks, [onPercent] reports the copy progress (0..100). */
+    suspend fun paste(ctx: Context, srcs: List<File>, dstDir: File, move: Boolean, onPercent: (Int) -> Unit = {}): Int {
         if (!dstDir.isDirectory || !dstDir.canWrite()) return R.string.files_err_readonly
         for (s in srcs) {
             if (s.isDirectory && (dstDir.path == s.path || dstDir.path.startsWith(s.path + "/"))) return R.string.files_err_into_self
             if (move && s.parentFile?.path == dstDir.path) return R.string.files_err_same
         }
-        if (srcs.sumOf { size(it) } > dstDir.usableSpace) return R.string.files_err_nospace
+        val total = srcs.sumOf { size(it) }
+        if (total > dstDir.usableSpace) return R.string.files_err_nospace
+        val prog = Progress(total, onPercent)
         val touched = ArrayList<String>()
         try {
             for (s in srcs) {
                 val t = free(dstDir, s.name)
                 if (move && s.renameTo(t)) { touched += s.path; touched += t.path; continue }
-                copyTree(s, t)
+                copyTree(s, t, prog)
                 touched += t.path
                 if (move) { if (!s.deleteRecursively()) return R.string.files_err; touched += s.path }
             }
@@ -106,11 +119,11 @@ object FileOps {
         return t
     }
 
-    private suspend fun copyTree(src: File, dst: File) {
+    private suspend fun copyTree(src: File, dst: File, prog: Progress) {
         coroutineContext.ensureActive()
         if (src.isDirectory) {
             if (!dst.mkdirs() && !dst.isDirectory) throw IOException("mkdir ${dst.path}")
-            for (c in src.listFiles().orEmpty()) copyTree(c, File(dst, c.name))
+            for (c in src.listFiles().orEmpty()) copyTree(c, File(dst, c.name), prog)
         } else {
             try {
                 src.inputStream().use { i ->
@@ -121,6 +134,7 @@ object FileOps {
                             val n = i.read(b)
                             if (n < 0) break
                             o.write(b, 0, n)
+                            prog.add(n)
                         }
                     }
                 }

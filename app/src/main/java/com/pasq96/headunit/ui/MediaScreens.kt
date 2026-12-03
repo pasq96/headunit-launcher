@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -317,7 +318,26 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
 
 // ---- file manager: HD / SD / USB, copy-move-delete-rename, search; audio files play in the built-in player ----
 
+private fun fmtDate(ctx: Context, ms: Long): String =
+    DateUtils.formatDateTime(ctx, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NUMERIC_DATE or DateUtils.FORMAT_SHOW_YEAR)
+
 private fun File.isAudio() = isFile && extension.lowercase() in AUDIO_EXT
+
+private enum class SortKey(val label: Int) { NAME(R.string.files_sort_name), SIZE(R.string.files_sort_size), DATE(R.string.files_sort_date) }
+
+/** Folders first, then by [key]; [desc] flips the order inside each group. */
+private fun sortEntries(l: List<File>, key: SortKey, desc: Boolean): List<File> {
+    val metric: Map<File, Long> = when (key) {
+        SortKey.NAME -> emptyMap()
+        SortKey.SIZE -> l.associateWith { if (it.isDirectory) 0L else it.length() }
+        SortKey.DATE -> l.associateWith { it.lastModified() }
+    }
+    val by: Comparator<File> = when (key) {
+        SortKey.NAME -> compareBy { it.name.lowercase() }
+        else -> compareBy<File> { metric[it] ?: 0L }.thenBy { it.name.lowercase() }
+    }
+    return l.sortedWith(compareBy<File> { !it.isDirectory }.then(if (desc) by.reversed() else by))
+}
 
 private sealed interface FileDialog {
     data class Rename(val f: File) : FileDialog
@@ -389,6 +409,10 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
     var job by remember { mutableStateOf<Job?>(null) }
     var msg by remember { mutableStateOf<Int?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var sortKey by remember { mutableStateOf(SortKey.NAME) }
+    var desc by remember { mutableStateOf(false) }
+    var showHidden by remember { mutableStateOf(false) }
+    var pct by remember { mutableIntStateOf(-1) }
     val working = str(R.string.files_working)
     val searching = str(R.string.files_searching)
 
@@ -396,17 +420,17 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
     // a volume that went away (USB pulled) takes the browser back to the list
     LaunchedEffect(vols) { val d = dir; if (d != null && vols.owning(d.path) == null) dir = null }
     LaunchedEffect(dir) { selected = emptySet(); selecting = false; results = null }
-    LaunchedEffect(dir, reload) {
+    LaunchedEffect(dir, reload, sortKey, desc, showHidden) {
         val d = dir
         val l = d?.let { withContext(Dispatchers.IO) { it.listFiles() } }
         denied = d != null && l == null
-        entries = l?.filter { !it.name.startsWith('.') }?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })).orEmpty()
+        entries = if (l == null) emptyList() else withContext(Dispatchers.IO) { sortEntries(l.filter { showHidden || !it.name.startsWith('.') }, sortKey, desc) }
     }
 
     fun launchOp(block: suspend () -> Int) {
         job = scope.launch {
-            busy = working; msg = null
-            try { msg = withContext(Dispatchers.IO) { block() }.takeIf { it != 0 } } finally { busy = null; reload++ }
+            busy = working; msg = null; pct = -1
+            try { msg = withContext(Dispatchers.IO) { block() }.takeIf { it != 0 } } finally { busy = null; pct = -1; reload++ }
         }
     }
 
@@ -433,10 +457,14 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                         Chip(str(R.string.files_select), false, accent, icon = G.CHECK) { selecting = true }
                         Chip(str(R.string.files_new_folder), false, accent, icon = G.FOLDER) { dialog = FileDialog.NewFolder }
                         Chip(str(R.string.files_search), results != null, accent) { if (results != null) results = null else dialog = FileDialog.Search }
+                        Chip(str(sortKey.label), false, accent, icon = if (desc) G.DOWN else G.UP) {
+                            if (desc) { desc = false; sortKey = SortKey.entries[(sortKey.ordinal + 1) % SortKey.entries.size] } else desc = true
+                        }
+                        Chip(str(R.string.files_hidden), showHidden, accent, icon = if (showHidden) G.EYE else G.EYE_OFF) { showHidden = !showHidden }
                         if (clip.isNotEmpty()) {
                             Chip(str(R.string.files_paste) + " (" + clip.size + ")", true, accent) {
                                 val items = clip; val mv = clipMove
-                                launchOp { FileOps.paste(ctx, items, cur, mv) }
+                                launchOp { FileOps.paste(ctx, items, cur, mv) { pct = it } }
                                 clip = emptyList()
                             }
                         }
@@ -454,8 +482,8 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                             val on = f.path in selected
                             val sub = when {
                                 results != null -> f.parent.orEmpty()
-                                f.isFile -> Formatter.formatShortFileSize(ctx, f.length())
-                                else -> ""
+                                f.isFile -> Formatter.formatShortFileSize(ctx, f.length()) + " · " + fmtDate(ctx, f.lastModified())
+                                else -> fmtDate(ctx, f.lastModified())
                             }
                             FileRow(f.name, sub, if (f.isDirectory) G.FOLDER else if (audio) G.MUSIC else G.DATA, playing, on, accent, {
                                 when {
@@ -480,7 +508,7 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
                 }
                 busy?.let { b ->
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Txt(b, 16, TextLo) }
+                        Box(Modifier.weight(1f)) { Txt(if (pct >= 0) str(R.string.files_working_pct, pct) else b, 16, TextLo) }
                         Chip(str(R.string.files_cancel), false, accent) { job?.cancel() }
                     }
                 }

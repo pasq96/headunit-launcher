@@ -101,6 +101,15 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val Scrim = Color(0xCC000000)
+private val Hairline = 1.dp
+
+// panel widths and the colour-square height: layout sizes for the 1024x600 target
+private val MenuW = 440.dp
+private val ListW = 560.dp
+private val PickerW = 460.dp
+private val SvHeight = 200.dp
+private val MenuMaxH = 560.dp
+private val ValueMaxW = 140.dp
 private val Danger: Color @Composable @ReadOnlyComposable get() = Warn
 
 // ---- system shortcuts (also the safe-mode exit) ----
@@ -140,16 +149,16 @@ fun OverlayLayer(vm: LauncherHub) = HeadUnitTheme(vm) {
     val p by vm.prefs.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
     val accent = Color(p.accentArgb)
-    if (vm.drawer) Drawer(vm, p, apps, accent)
-    if (vm.radioScreen) RadioScreen(vm, accent)
-    if (vm.settings) SettingsPanel(vm, apps, accent)
-    vm.menuApp?.let { AppMenu(vm, p, it, accent) }
-    vm.picker?.let { AppPicker(vm, p, apps, it, accent) }
-    if (vm.colorPicker) ColorPicker(vm, p)
-    if (vm.manager) DrawerManager(vm, p, apps, accent)
-    if (vm.hideManager) DockHideManager(vm, p, apps, accent)
-    vm.screen?.let { NativeScreen(vm, it, accent) }
-    if (vm.clockScreen) ClockScreen(vm, accent)
+    Panel(vm.drawer) { Drawer(vm, p, apps, accent) }
+    Panel(vm.radioScreen) { RadioScreen(vm, accent) }
+    Panel(vm.settings) { SettingsPanel(vm, apps, accent) }
+    PanelOf(vm.menuApp) { AppMenu(vm, p, it, accent) }
+    PanelOf(vm.picker) { AppPicker(vm, p, apps, it, accent) }
+    Panel(vm.colorPicker) { ColorPicker(vm, p) }
+    Panel(vm.manager) { DrawerManager(vm, p, apps, accent) }
+    Panel(vm.hideManager) { DockHideManager(vm, p, apps, accent) }
+    PanelOf(vm.screen) { NativeScreen(vm, it, accent) }
+    Panel(vm.clockScreen) { ClockScreen(vm, accent) }
 }
 
 @Composable
@@ -171,7 +180,7 @@ private fun Drawer(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color
     val cell: @Composable (DrawerCell, Dp) -> Unit = { c, size ->
         val label = when (c) { DrawerCell.Dev -> str(R.string.drawer_dev); is DrawerCell.Native -> str(c.app.label); is DrawerCell.App -> c.info.label }
         Column(
-            Modifier.padding(4.dp).clip(RoundedCornerShape(Rad.s))
+            Modifier.padding(Sp.xs).clip(RoundedCornerShape(Rad.s))
                 .androidxCombined(
                     onClick = {
                         vm.drawer = false
@@ -183,14 +192,14 @@ private fun Drawer(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color
                     },
                     onLong = { if (c is DrawerCell.App) vm.menuApp = c.info },
                 )
-                .padding(8.dp),
+                .padding(Sp.s),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (c is DrawerCell.App) Image(c.info.icon, c.info.label, Modifier.size(size))
             else Box(Modifier.size(size).clip(RoundedCornerShape(size / 4)).background(Surface2), Alignment.Center) {
                 Glyph(when (c) { is DrawerCell.Native -> c.app.glyph; else -> G.DEV }, accent, size * 0.6f)
             }
-            if (p.drawerLabels) Txt(label, 14, maxLines = 2, align = TextAlign.Center, modifier = Modifier.width(size + 24.dp).padding(top = 4.dp))
+            if (p.drawerLabels) Txt(label, T.caption, maxLines = 2, align = TextAlign.Center, modifier = Modifier.width(size + Sp.xl).padding(top = Sp.xs))
         }
     }
     // system shortcuts come first: Car Tools (no dock button anymore), then developer options when enabled
@@ -200,11 +209,11 @@ private fun Drawer(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color
     val entries: List<DrawerCell> = remember(shown, p.drawerDev) {
         NATIVE_READY.map { DrawerCell.Native(it) } + (if (p.drawerDev) listOf(DrawerCell.Dev) else emptyList()) + shown.map { DrawerCell.App(it) }
     }
-    val cells = if (p.drawerSpan == 0) GridCells.Adaptive(p.drawerIconDp.dp + 48.dp) else GridCells.Fixed(p.drawerSpan)
-    val pad = PaddingValues(8.dp)
-    Column(Modifier.fillMaxSize().background(Bg).padding(16.dp)) {
+    val cells = if (p.drawerSpan == 0) GridCells.Adaptive(p.drawerIconDp.dp + Sp.xl * 2) else GridCells.Fixed(p.drawerSpan)
+    val pad = PaddingValues(Sp.s)
+    Column(Modifier.fillMaxSize().background(Bg).padding(Sp.l)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Txt(str(R.string.drawer_title), 24, TextHi, bold = true)
+            Txt(str(R.string.drawer_title), T.title)
             GlyphButton(G.CLOSE, TextHi, { vm.drawer = false })
         }
         val fixedSize = p.drawerIconDp.dp
@@ -265,12 +274,12 @@ private fun AppMenu(vm: LauncherHub, p: Prefs, a: AppInfo, accent: Color) {
 
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(440.dp).heightIn(max = 560.dp).clip(RoundedCornerShape(Rad.l)).background(Surface)
-                .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState()).padding(20.dp),
-            Arrangement.spacedBy(10.dp),
+            Modifier.align(Alignment.Center).width(MenuW).heightIn(max = MenuMaxH).clip(RoundedCornerShape(Rad.l)).background(Surface)
+                .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState()).padding(Sp.xl),
+            Arrangement.spacedBy(Sp.s),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Image(a.icon, null, Modifier.size(48.dp)); Txt(a.label, 22, bold = true)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Sp.m)) {
+                Image(a.icon, null, Modifier.size(Ico.l)); Txt(a.label, T.title)
             }
             MenuBtn(str(R.string.menu_info), TextHi, G.INFO) { vm.closeOverlays(); AppActions.info(ctx, a.pkgName) }
             MenuBtn(str(if (a.pkg in p.pinned) R.string.menu_unpin else R.string.menu_pin), accent, G.PIN) { vm.togglePin(a.pkg); close() }
@@ -279,7 +288,7 @@ private fun AppMenu(vm: LauncherHub, p: Prefs, a: AppInfo, accent: Color) {
             // role shortcuts only for apps that actually declare navigation / music
             if (a.nav) MenuBtn(str(R.string.menu_set_nav), accent, if (a.pkg == p.navPkg) G.CHECK else G.NAV) { vm.set(K.nav, a.pkg); close() }
             if (a.music) MenuBtn(str(R.string.menu_set_player), accent, if (a.pkg == p.mediaPkg) G.CHECK else G.MUSIC) { vm.set(K.media, a.pkg); close() }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Divider))
+            Box(Modifier.fillMaxWidth().height(Hairline).background(Divider))
             val c = confirm
             if (c == null) {
                 MenuBtn(str(R.string.menu_clear_cache), Danger, G.REFRESH) { run(Destructive.CACHE) }
@@ -290,7 +299,7 @@ private fun AppMenu(vm: LauncherHub, p: Prefs, a: AppInfo, accent: Color) {
             } else {
                 Txt(
                     str(when (c) { Destructive.STOP -> R.string.confirm_force_stop; Destructive.DATA -> R.string.confirm_clear_data; else -> R.string.confirm_uninstall }, a.label),
-                    17, maxLines = 3,
+                    T.body, maxLines = 3,
                 )
                 MenuBtn(str(R.string.confirm_yes), Danger, G.WARN) { run(c) }
                 MenuBtn(str(R.string.cancel), TextLo, G.CLOSE) { confirm = null }
@@ -304,7 +313,7 @@ private fun MenuBtn(text: String, tint: Color, icon: G, onClick: () -> Unit) =
     Row(
         Modifier.fillMaxWidth().height(Sp.touch).clip(RoundedCornerShape(Rad.s)).background(Surface2).clickable(onClick = onClick).padding(horizontal = Sp.l),
         Arrangement.spacedBy(Sp.m), Alignment.CenterVertically,
-    ) { Glyph(icon, tint, Ico.m); Txt(text, 18, tint, bold = true) }
+    ) { Glyph(icon, tint, Ico.m); Txt(text, T.bodyStrong, tint) }
 
 // ---- app picker: navigators / players, prefiltered by what the apps declare ----
 
@@ -317,24 +326,24 @@ private fun AppPicker(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, kind: Pick
     val close = { vm.picker = null }
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(560.dp).fillMaxHeight(0.86f).clip(RoundedCornerShape(Rad.l)).background(Surface)
-                .pointerInput(Unit) { detectTapGestures { } }.padding(20.dp),
+            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.86f).clip(RoundedCornerShape(Rad.l)).background(Surface)
+                .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
         ) {
             ScreenHeader(str(if (nav) R.string.picker_nav_title else R.string.picker_player_title), onClose = close)
-            if (!all) Txt(str(if (nav) R.string.picker_filter_nav else R.string.picker_filter_player), 14, TextLo, maxLines = 2)
+            if (!all) Txt(str(if (nav) R.string.picker_filter_nav else R.string.picker_filter_player), T.caption, TextLo, maxLines = 2)
             ToggleRow(str(R.string.picker_show_all), all, accent, icon = G.GRID) { all = it }
             if (list.isEmpty()) EmptyState(G.INFO, str(R.string.picker_empty))
             LazyColumn(Modifier.weight(1f)) {
                 items(list, key = { it.pkg }) { a ->
                     val sel = a.pkg == current
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(Rad.s))
-                            .background(if (sel) accent.copy(alpha = 0.2f) else Surface2).clickable { vm.pick(a.pkg) }.padding(12.dp),
-                        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().padding(vertical = Sp.xs).clip(RoundedCornerShape(Rad.s))
+                            .background(if (sel) accent.copy(alpha = 0.2f) else Surface2).clickable { vm.pick(a.pkg) }.padding(Sp.m),
+                        Arrangement.spacedBy(Sp.m), Alignment.CenterVertically,
                     ) {
-                        Image(a.icon, null, Modifier.size(48.dp))
-                        Box(Modifier.weight(1f)) { Txt(a.label, 19, bold = true) }
-                        if (sel) Txt(str(R.string.picker_current), 14, accent, bold = true)
+                        Image(a.icon, null, Modifier.size(Ico.l))
+                        Box(Modifier.weight(1f)) { Txt(a.label, T.bodyStrong) }
+                        if (sel) Txt(str(R.string.picker_current), T.section, accent)
                     }
                 }
             }
@@ -350,17 +359,17 @@ private fun DrawerManager(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent
     val close = { vm.manager = false }
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(560.dp).fillMaxHeight(0.9f).clip(RoundedCornerShape(Rad.l)).background(Surface)
-                .pointerInput(Unit) { detectTapGestures { } }.padding(20.dp),
+            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.9f).clip(RoundedCornerShape(Rad.l)).background(Surface)
+                .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
         ) {
             ScreenHeader(str(R.string.manage_title), onClose = close)
-            Txt(str(if (p.sort == AppSort.CUSTOM) R.string.manage_hint_custom else R.string.manage_hint), 14, TextLo, maxLines = 2, modifier = Modifier.padding(bottom = 8.dp))
+            Txt(str(if (p.sort == AppSort.CUSTOM) R.string.manage_hint_custom else R.string.manage_hint), T.caption, TextLo, maxLines = 2, modifier = Modifier.padding(bottom = Sp.s))
             LazyColumn(Modifier.weight(1f)) {
                 items(list, key = { it.pkg }) { a ->
                     val hidden = a.pkg in p.hidden
-                    Row(Modifier.fillMaxWidth().height(60.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        Image(a.icon, null, Modifier.size(40.dp).alpha(if (hidden) 0.4f else 1f))
-                        Box(Modifier.weight(1f)) { Txt(a.label, 17, if (hidden) TextLo else TextHi) }
+                    Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+                        Image(a.icon, null, Modifier.size(Ico.l).alpha(if (hidden) 0.4f else 1f))
+                        Box(Modifier.weight(1f)) { Txt(a.label, T.body, if (hidden) TextLo else TextHi) }
                         if (p.sort == AppSort.CUSTOM) {
                             GlyphButton(G.UP, TextHi, { vm.moveInOrder(a.pkg, -1) }, glyph = Ico.m)
                             GlyphButton(G.DOWN, TextHi, { vm.moveInOrder(a.pkg, 1) }, glyph = Ico.m)
@@ -381,18 +390,18 @@ private fun DockHideManager(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, acce
     val close = { vm.hideManager = false }
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(560.dp).fillMaxHeight(0.9f).clip(RoundedCornerShape(Rad.l)).background(Surface)
-                .pointerInput(Unit) { detectTapGestures { } }.padding(20.dp),
+            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.9f).clip(RoundedCornerShape(Rad.l)).background(Surface)
+                .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
         ) {
             ScreenHeader(str(R.string.hide_apps_title), onClose = close)
-            Txt(str(R.string.hide_apps_hint), 14, TextLo, maxLines = 2, modifier = Modifier.padding(bottom = 8.dp))
+            Txt(str(R.string.hide_apps_hint), T.caption, TextLo, maxLines = 2, modifier = Modifier.padding(bottom = Sp.s))
             LazyColumn(Modifier.weight(1f)) {
                 items(list, key = { it.pkg }) { a ->
                     val on = a.pkg.substringBefore('/') in p.dockHideApps
-                    Row(Modifier.fillMaxWidth().height(60.dp).clickable { vm.toggleDockHide(a.pkg) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        Image(a.icon, null, Modifier.size(40.dp))
-                        Box(Modifier.weight(1f)) { Txt(a.label, 17, if (on) TextHi else TextLo) }
-                        Glyph(if (on) G.EYE_OFF else G.EYE, if (on) accent else TextLo, 28.dp)
+                    Row(Modifier.fillMaxWidth().height(Sp.touch).clickable(role = Role.Switch) { vm.toggleDockHide(a.pkg) }, Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+                        Image(a.icon, null, Modifier.size(Ico.l))
+                        Box(Modifier.weight(1f)) { Txt(a.label, T.body, if (on) TextHi else TextLo) }
+                        Glyph(if (on) G.EYE_OFF else G.EYE, if (on) accent else TextLo, Ico.m)
                     }
                 }
             }
@@ -417,13 +426,13 @@ private fun ColorPicker(vm: LauncherHub, p: Prefs) {
     val ring = TextHi
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(460.dp).clip(RoundedCornerShape(Rad.l)).background(Surface)
-                .pointerInput(Unit) { detectTapGestures { } }.padding(20.dp),
-            Arrangement.spacedBy(14.dp),
+            Modifier.align(Alignment.Center).width(PickerW).clip(RoundedCornerShape(Rad.l)).background(Surface)
+                .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
+            Arrangement.spacedBy(Sp.m),
         ) {
-            Labeled(str(R.string.color_pick_title), G.THEME, TextHi, 22, true, 30.dp)
+            Labeled(str(R.string.color_pick_title), G.THEME, TextHi, T.title.size, T.title.bold, Ico.m)
             Canvas(
-                Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(Rad.s)).onSizeChanged { sv = it }
+                Modifier.fillMaxWidth().height(SvHeight).clip(RoundedCornerShape(Rad.s)).onSizeChanged { sv = it }
                     .pointerInput(Unit) { detectTapGestures { setSv(it) } }
                     .pointerInput(Unit) { detectDragGestures { c, _ -> c.consume(); setSv(c.position) } },
             ) {
@@ -433,7 +442,7 @@ private fun ColorPicker(vm: LauncherHub, p: Prefs) {
                 drawCircle(Color.Black, 8.dp.toPx(), c, style = Stroke(2.dp.toPx())); drawCircle(Color.White, 6.5.dp.toPx(), c, style = Stroke(1.5.dp.toPx()))
             }
             Canvas(
-                Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).onSizeChanged { hb = it.width.coerceAtLeast(1) }
+                Modifier.fillMaxWidth().height(Ico.l).clip(CircleShape).onSizeChanged { hb = it.width.coerceAtLeast(1) }
                     .pointerInput(Unit) { detectTapGestures { setHue(it.x) } }
                     .pointerInput(Unit) { detectHorizontalDragGestures { c, _ -> c.consume(); setHue(c.position.x) } },
             ) {
@@ -441,17 +450,13 @@ private fun ColorPicker(vm: LauncherHub, p: Prefs) {
                 val x = h / 360f * size.width
                 drawCircle(ring, 8.dp.toPx(), Offset(x, size.height / 2), style = Stroke(2.dp.toPx()))
             }
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(CircleShape).background(color))
-                Txt("#%06X".format(color.toArgb() and 0xFFFFFF), 20, TextHi, bold = true)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+                Box(Modifier.size(Ico.l).clip(CircleShape).background(color))
+                Txt("#%06X".format(color.toArgb() and 0xFFFFFF), T.value)
             }
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(Rad.s)).background(Surface2).clickable(onClick = close), Alignment.Center) { Txt(str(R.string.cancel), 18, TextLo, bold = true) }
-                Box(
-                    Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(Rad.s)).background(color)
-                        .clickable { vm.set(K.accentCustom, color.toArgb()); vm.set(K.accent, ACCENTS.size); close() },
-                    Alignment.Center,
-                ) { Txt(str(R.string.color_apply), 18, onAccent(color), bold = true) }
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.m)) {
+                Button(str(R.string.cancel), color, close, Modifier.weight(1f), style = BtnStyle.Secondary)
+                Button(str(R.string.color_apply), color, { vm.set(K.accentCustom, color.toArgb()); vm.set(K.accent, ACCENTS.size); close() }, Modifier.weight(1f))
             }
         }
     }
@@ -772,7 +777,7 @@ private fun PermsSection(vm: LauncherHub, accent: Color, tick: Int) {
 private fun ChooseRow(label: String, value: String, accent: Color, icon: G? = null, onClick: () -> Unit) =
     Row(Modifier.fillMaxWidth().height(Sp.touch).clickable(role = Role.Button, onClick = onClick), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
         Labeled(label, icon, TextHi, modifier = Modifier.weight(1f))
-        Txt(value, T.body, TextLo, modifier = Modifier.widthIn(max = 140.dp)); Txt(str(R.string.choose), T.bodyStrong, accent)
+        Txt(value, T.body, TextLo, modifier = Modifier.widthIn(max = ValueMaxW)); Txt(str(R.string.choose), T.bodyStrong, accent)
     }
 
 /** Permission state row: green when granted, red when missing, neutral when it cannot be queried. */

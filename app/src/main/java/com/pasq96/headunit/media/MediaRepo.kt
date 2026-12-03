@@ -169,6 +169,7 @@ class MediaRepo(private val ctx: Context) {
         private var artKey: Bitmap? = null
         private var artImage: ImageBitmap? = null
         private var artUri: String? = null
+        private var lookedKey: String? = null
         private var queue: List<QueueEntry> = emptyList()
 
         private val callback = object : MediaController.Callback() {
@@ -247,6 +248,21 @@ class MediaRepo(private val ctx: Context) {
             if (uri != artUri) {
                 artUri = uri
                 if (uri != null) loadArt(uri) else if (raw == null) artImage = null
+            }
+            // nothing usable in the session: ask by artist and title
+            val tTitle = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+            val tArtist = (md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.trim().orEmpty()
+            val noArt = raw == null && uri == null && c?.packageName?.let { NotifCovers.map.value[it] } == null
+            val key = if (noArt && tTitle.isNotEmpty() && tArtist.isNotEmpty()) "$tArtist|$tTitle" else null
+            if (key != lookedKey) {
+                lookedKey = key
+                if (key != null) {
+                    artImage = null
+                    scope.launch {
+                        val b = CoverLookup.find(ctx, tArtist, tTitle)
+                        if (b != null && lookedKey == key) { artImage = Bitmap.createScaledBitmap(b, ART_PX, ART_PX, true).asImageBitmap(); publish() }
+                    }
+                }
             }
             val playing = ps?.state == PlaybackState.STATE_PLAYING
             _state.value = NowPlaying(

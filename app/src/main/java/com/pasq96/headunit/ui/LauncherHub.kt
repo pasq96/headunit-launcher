@@ -2,6 +2,7 @@ package com.pasq96.headunit.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Rect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -20,7 +21,10 @@ import kotlinx.coroutines.delay
 import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.pasq96.headunit.phone.DialerRole
 import com.pasq96.headunit.system.ForegroundTracker
+import com.pasq96.headunit.system.Mirroring
+import com.pasq96.headunit.system.StockCoverage
 import com.pasq96.headunit.system.Previews
 import com.pasq96.headunit.system.VehicleSignals
 import com.pasq96.headunit.tools.SysTop
@@ -42,17 +46,21 @@ import com.pasq96.headunit.data.MediaMode
 import com.pasq96.headunit.data.Panels
 import com.pasq96.headunit.data.PRESET_MAX
 import com.pasq96.headunit.data.Prefs
+import com.pasq96.headunit.data.SOURCE_MUSIC
+import com.pasq96.headunit.data.SOURCE_RADIO
 import com.pasq96.headunit.data.SettingsStore
 import com.pasq96.headunit.data.ThemeMode
 import com.pasq96.headunit.audio.AudioFx
 import com.pasq96.headunit.media.MediaRepo
 import com.pasq96.headunit.media.MusicPlayer
+import com.pasq96.headunit.media.Track
 import com.pasq96.headunit.radio.DefaultImotorRadioBridge
 import com.pasq96.headunit.radio.ImotorRadioController
 import com.pasq96.headunit.system.IlluminationMonitor
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +72,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class PickerKind { NAV, PLAYER }
 
@@ -153,6 +162,37 @@ class LauncherHub(private val app: Application) {
                 snapshotFlow { settings },
             ) { (need, src, inv), open -> Triple(need || open, src, inv) }.distinctUntilChanged()
                 .collect { (run, src, inv) -> if (run) illumination.start(src, inv) else illumination.stop() }
+        }
+        // the audio source that played last is what a cold start / ACC-on resumes
+        scope.launch { music.state.map { it.playing }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_MUSIC) } }
+        scope.launch { radio.state.map { it.live }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_RADIO) } }
+        // "hide stock apps" follows what the native side really covers right now
+        scope.launch { snapshotFlow { homeVisible }.filter { it }.collect { refreshCoverage() } }
+        scope.launch { radio.state.map { it.connected }.distinctUntilChanged().collect { refreshCoverage() } }
+    }
+
+    private fun markSource(source: String) { if (prefs.value.lastSource != source) set(K.lastSource, source) }
+
+    private fun refreshCoverage() {
+        scope.launch {
+            val link = withContext(Dispatchers.IO) { Mirroring.available(app).isNotEmpty() }
+            StockCoverage.update(DialerRole.held(app), link, radio.canTune && radio.state.value.connected)
+        }
+    }
+
+    /** Opens a native screen from outside the UI (public intents): panels close first so it is what the user sees. */
+    fun openNative(target: NativeApp) { closeOverlays(); screen = target }
+
+    /** VIEW audio/*: opens the player and plays [uri], through its library entry when it has one, else as a one-track queue. */
+    fun openAudio(uri: Uri) {
+        openNative(NativeApp.MUSIC)
+        scope.launch {
+            if (music.library.value.isEmpty()) music.scan()
+            val lib = music.library.value
+            val path = uri.takeIf { it.scheme == "file" }?.path.orEmpty()
+            val i = lib.indexOfFirst { it.uri == uri || (path.isNotEmpty() && it.path == path) }
+            if (i >= 0) music.play(lib, i)
+            else music.play(listOf(Track(uri, uri.lastPathSegment?.substringBeforeLast('.').orEmpty(), "", "", path)), 0)
         }
     }
 

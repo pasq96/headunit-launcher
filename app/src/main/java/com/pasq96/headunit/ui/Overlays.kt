@@ -502,6 +502,27 @@ private fun LedStat(vm: LauncherHub) {
     )
 }
 
+/** Vehicle signals behind the LED diagnosis (reverse, ACC, ILL, parking brake): state as text, not only colour. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VehicleStat(vm: LauncherHub) {
+    val v by vm.vehicle.state.collectAsStateWithLifecycle()
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = Sp.s), Arrangement.spacedBy(Sp.s), Arrangement.spacedBy(Sp.s)) {
+        VehiclePill(str(R.string.veh_reverse), v.reversing)
+        VehiclePill(str(R.string.veh_acc), v.acc)
+        VehiclePill(str(R.string.veh_ill), v.ill)
+        VehiclePill(str(R.string.veh_brake), v.parkingBrake)
+    }
+}
+
+@Composable
+private fun VehiclePill(label: String, on: Boolean?) {
+    val state = str(when (on) { true -> R.string.veh_on; false -> R.string.veh_off; null -> R.string.veh_unknown })
+    Box(Modifier.clip(RoundedCornerShape(Rad.l)).background(Surface2).padding(horizontal = Sp.m, vertical = Sp.s)) {
+        Txt("$label: $state", T.caption, if (on == true) Ok else TextLo)
+    }
+}
+
 // ---- settings: one composable per section, each collecting only its own slice of the prefs ----
 
 /** Prefs slice: the caller recomposes only when the selected value changes. */
@@ -598,6 +619,7 @@ private fun LedSection(vm: LauncherHub, accent: Color) {
         }
         ToggleRow(str(R.string.led_invert), s.invert, accent, hint = str(R.string.led_invert_hint)) { vm.set(K.ledInvert, it) }
         LedStat(vm)
+        VehicleStat(vm)
         Txt(str(R.string.led_hint), T.caption, TextLo, maxLines = 2)
         SubLabel(str(R.string.dim_mode))
         DimChips(vm, s.dim, accent)

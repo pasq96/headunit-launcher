@@ -23,4 +23,11 @@
     <string name="a11y_settings">Settings</string>
     <string name="a11y_apps">Apps</string>
     <string name="a11y_info">Info</string>
+    <string name="veh_reverse">Reverse</string>
+    <string name="veh_acc">ACC</string>
+    <string name="veh_ill">ILL</string>
+    <string name="veh_brake">Parking brake</string>
+    <string name="veh_on">on</string>
+    <string name="veh_off">off</string>
+    <string name="veh_unknown">n/a</string>
 </resources>

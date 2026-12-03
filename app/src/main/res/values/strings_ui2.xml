@@ -23,4 +23,11 @@
     <string name="a11y_settings">Impostazioni</string>
     <string name="a11y_apps">App</string>
     <string name="a11y_info">Informazioni</string>
+    <string name="veh_reverse">Retromarcia</string>
+    <string name="veh_acc">ACC</string>
+    <string name="veh_ill">ILL</string>
+    <string name="veh_brake">Freno a mano</string>
+    <string name="veh_on">attivo</string>
+    <string name="veh_off">inattivo</string>
+    <string name="veh_unknown">n/d</string>
 </resources>

@@ -61,6 +61,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 private const val HISTORY = 90
+private val SparkH = 54.dp
+private val BarH = 10.dp
+
+/** Process-list poll period: above the 4s snapshot cache in SysTop, so every tick is a fresh read but never a burst. */
+private const val TOP_EVERY_MS = 6_000L
 
 /** Rolling window of samples behind a chart. */
 private class Series { val v = mutableStateListOf<Float>(); fun add(x: Float?) { if (x == null) return; v.add(x); if (v.size > HISTORY) v.removeAt(0) } }
@@ -88,7 +93,7 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
             top = withContext(Dispatchers.IO) { SysTop.snapshot(ctx) }
             topTried = true
             load.add(top?.load)
-            delay(3_000)
+            delay(TOP_EVERY_MS)
         }
     }
 
@@ -114,7 +119,7 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
                 }
                 Card(Modifier.weight(1.15f).fillMaxHeight()) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Labeled(str(R.string.tools_processes), G.DATA, TextLo, T.body.size)
+                        Labeled(str(R.string.tools_processes), G.DATA, TextLo)
                         top?.tasks?.let { Txt(str(R.string.tools_tasks, it), T.caption, TextLo) }
                     }
                     val rows = top?.rows.orEmpty()
@@ -123,12 +128,12 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
                         else if (SysTop.failure != null) Banner(BannerKind.WARN, str(R.string.tools_top_adb), Modifier.padding(top = Sp.m))
                         else EmptyState(G.INFO, str(R.string.tools_top_na))
                     }
-                    LazyColumn(Modifier.fillMaxSize().padding(top = 6.dp)) {
+                    LazyColumn(Modifier.fillMaxSize().padding(top = Sp.s)) {
                         itemsIndexed(rows, key = { i, r -> "$i-${r.name}" }) { _, r ->
                             Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f)) { Txt(r.name, T.body, TextHi) }
-                                Txt("%.0f%%".format(r.cpu), 14, if (r.cpu >= 50f) Warn else TextLo, bold = true)
-                                if (r.ramMb > 0) Txt("${r.ramMb} MB", 14, TextLo)
+                                Txt("%.0f%%".format(r.cpu), T.section, if (r.cpu >= 50f) Warn else TextLo)
+                                if (r.ramMb > 0) Txt("${r.ramMb} MB", T.caption, TextLo)
                             }
                         }
                     }
@@ -149,15 +154,15 @@ private fun Metric(
     lo: Float? = null, hi: Float? = null, bar: Float? = null,
 ) = Card {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Labeled(title, icon, TextLo, T.body.size)
-        Txt(value, 26, valueColor, bold = true)
+        Labeled(title, icon, TextLo)
+        Txt(value, T.title, valueColor)
     }
-    if (bar != null) Bar(bar, accent, Modifier.padding(top = 8.dp))
-    Spark(data, accent, Modifier.fillMaxWidth().padding(top = 8.dp).height(54.dp), lo, hi)
+    if (bar != null) Bar(bar, accent, Modifier.padding(top = Sp.s))
+    Spark(data, accent, Modifier.fillMaxWidth().padding(top = Sp.s).height(SparkH), lo, hi)
 }
 
 @Composable
-private fun Bar(frac: Float, accent: Color, modifier: Modifier = Modifier, h: Dp = 10.dp) =
+private fun Bar(frac: Float, accent: Color, modifier: Modifier = Modifier, h: Dp = BarH) =
     Box(modifier.fillMaxWidth().height(h).clip(CircleShape).background(Surface)) {
         Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight().background(accent))
     }
@@ -190,10 +195,10 @@ private fun Storage(accent: Color) {
     }
     Card {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Labeled(str(R.string.tools_storage), G.FOLDER, TextLo, T.body.size)
-            Txt(if (total > 0) "%.1f / %.1f GB".format((total - free) / 1e9, total / 1e9) else str(R.string.stat_na), 20, TextHi, bold = true)
+            Labeled(str(R.string.tools_storage), G.FOLDER, TextLo)
+            Txt(if (total > 0) "%.1f / %.1f GB".format((total - free) / 1e9, total / 1e9) else str(R.string.stat_na), T.value)
         }
-        if (total > 0) Bar((total - free).toFloat() / total, accent, Modifier.padding(top = 8.dp))
+        if (total > 0) Bar((total - free).toFloat() / total, accent, Modifier.padding(top = Sp.s))
     }
 }
 
@@ -202,8 +207,8 @@ private fun Uptime(st: Any?) {
     val up = remember(st) { SystemClock.elapsedRealtime() / 60_000 }
     Card {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Labeled(str(R.string.tools_uptime), G.CLOCK, TextLo, T.body.size)
-            Txt("%d:%02d".format(up / 60, up % 60), 20, TextHi, bold = true)
+            Labeled(str(R.string.tools_uptime), G.CLOCK, TextLo)
+            Txt("%d:%02d".format(up / 60, up % 60), T.value)
         }
     }
 }
@@ -219,16 +224,16 @@ private fun ScreenCard(vm: LauncherHub, accent: Color) {
     val commit = { f: Float -> applied = f; vm.brightOverride = f.coerceAtLeast(0.03f); failed = !CarTools.setBrightnessFraction(ctx, f) }
     Card {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Labeled(str(R.string.sec_screen), G.SUN, TextLo, T.body.size)
-            if (canWrite) Txt("${(level * 100).roundToInt()} %", 22, TextHi, bold = true)
+            Labeled(str(R.string.sec_screen), G.SUN, TextLo)
+            if (canWrite) Txt("${(level * 100).roundToInt()} %", T.value)
         }
-        if (!canWrite) Box(Modifier.padding(top = 8.dp)) {
+        if (!canWrite) Box(Modifier.padding(top = Sp.s)) {
             Chip(str(R.string.write_grant), false, accent, icon = G.SUN) {
                 ctx.openOutside(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")))
             }
         } else {
             SimpleSlider(level, accent, { level = it; if (abs(it - applied) > 0.03f) commit(it) }, onDone = { commit(level) })
-            
+            if (failed) Txt(str(R.string.tools_bright_fail), T.caption, Warn, maxLines = 2)
         }
     }
 }

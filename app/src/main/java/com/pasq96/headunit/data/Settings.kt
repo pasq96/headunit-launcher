@@ -33,6 +33,10 @@ val Prefs.accentArgb: Int get() = if (accent in ACCENTS.indices) ACCENTS[accent]
 
 const val PRESET_MAX = 60
 
+/** [Prefs.lastSource] values: the audio source that played last, resumed on cold start / ACC-on. */
+const val SOURCE_MUSIC = "music"
+const val SOURCE_RADIO = "radio"
+
 data class Prefs(
     // layout
     val ratio: Float = 0.65f,
@@ -95,6 +99,7 @@ data class Prefs(
     val dockHideFull: Boolean = true,
     val hideStock: Boolean = false,
     val dockHideApps: Set<String> = DOCK_HIDE_DEFAULT,   // packages in front of which the dock steps aside
+    val lastSource: String = "",            // SOURCE_MUSIC / SOURCE_RADIO, empty = never recorded
 )
 
 object K {
@@ -152,6 +157,7 @@ object K {
     val dockHideFull = booleanPreferencesKey("dock_hide_full")
     val hideStock = booleanPreferencesKey("hide_stock")
     val dockHideApps = stringPreferencesKey("dock_hide_apps")
+    val lastSource = stringPreferencesKey("last_source")
 }
 
 class SettingsStore(private val ctx: Context) {
@@ -211,6 +217,7 @@ class SettingsStore(private val ctx: Context) {
         dockHideFull = p[K.dockHideFull] ?: true,
         hideStock = p[K.hideStock] ?: false,
         dockHideApps = p[K.dockHideApps]?.split(',')?.filter { it.isNotEmpty() }?.toSet() ?: DOCK_HIDE_DEFAULT,
+        lastSource = p[K.lastSource] ?: "",
     )
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) = ctx.store.edit { it[key] = value }

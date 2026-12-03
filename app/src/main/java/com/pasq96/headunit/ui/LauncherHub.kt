@@ -193,7 +193,6 @@ class LauncherHub(private val app: Application) {
         scope.launch { snapshotFlow { homeVisible }.filter { it }.collect { refreshCoverage() } }
         scope.launch { radio.state.map { it.connected }.distinctUntilChanged().collect { refreshCoverage() } }
     }
-    }
 
     private fun markSource(source: String) { if (prefs.value.lastSource != source) set(K.lastSource, source) }
 

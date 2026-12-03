@@ -18,6 +18,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import android.telephony.TelephonyManager
 import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -155,6 +156,12 @@ class LauncherHub(private val app: Application) {
         ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { reloadJob?.cancel(); reloadJob = scope.launch { delay(800); reloadApps() } }
         }, pkgFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // a call must never ring behind our own panels (they sit above every app): close them when it starts
+        ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_IDLE) closeOverlays()
+            }
+        }, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
         // The LED monitor runs only while an AUTO mode needs it (or the settings panel shows its diagnostics).
         scope.launch {
             combine(

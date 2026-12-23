@@ -367,6 +367,21 @@ class LauncherHub(private val app: Application) {
         }
     }
 
+    private var coveredPlacements = 0
+
+    /**
+     * Puts [pkg] into its panel window. If the system opens it over the whole screen instead (freeform not really
+     * there), the launcher would be buried again at every HOME press: after two such placements it stops trying.
+     */
+    fun placeInPanel(ctx: Context, pkg: String, rect: Rect) {
+        if (coveredPlacements >= MAX_COVERED) return
+        Embedder.launch(ctx, pkg, rect)
+        scope.launch {
+            delay(PLACEMENT_CHECK_MS)
+            if (screenOn) coveredPlacements = if (homeVisible) 0 else coveredPlacements + 1
+        }
+    }
+
     /** Window an app should open into: its panel when it is the navigator / embedded player, else null (full screen). */
     fun boundsFor(pkg: String): Rect? {
         val p = prefs.value
@@ -421,3 +436,6 @@ class LauncherHub(private val app: Application) {
         const val CAPTURE_MS = 60_000L
     }
 }
+
+private const val MAX_COVERED = 2
+private const val PLACEMENT_CHECK_MS = 2_500L

@@ -34,11 +34,23 @@ def nodes():
     return []
 
 
+# dock buttons of the default bottom dock at 1024x600: taken by position, they are icon only
+DOCK = {("Impostazioni", "Settings"): (797, 508), ("Applicazioni", "Applications", "Apps"): (861, 508)}
+misses = []
+
+
 def tap(*labels, last=False, wait=1.5, long=False):
     """Taps the node whose text or description is one of [labels] (Italian or English)."""
+    if labels in DOCK:
+        sh("input tap %d %d" % DOCK[labels])
+        time.sleep(wait)
+        return True
     hits = [n for n in nodes() if n.get("text") in labels or n.get("content-desc") in labels]
     if not hits:
         print("NOT FOUND", labels, flush=True)
+        misses.append(labels)
+        with open(f"{OUT}/miss-{len(misses):02d}.txt", "w") as f:
+            f.write(repr(labels) + "\n" + repr([(n.get("text"), n.get("content-desc"), n.get("package")) for n in nodes() if n.get("text") or n.get("content-desc")]))
         return False
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", hits[-1 if last else 0].get("bounds")))
     x, y = (x1 + x2) // 2, (y1 + y2) // 2

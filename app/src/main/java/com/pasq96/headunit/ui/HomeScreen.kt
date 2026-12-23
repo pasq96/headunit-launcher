@@ -110,8 +110,8 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
     LaunchedEffect(p.navPkg, p.mediaPkg, p.mediaMode, p.panels, p.swapPanels, p.dock, p.dockDp, p.handleDp, p.ratio, dragging, vm.restoreTick) {
         if (dragging || !p.embedWindows || !Embedder.canEmbed(ctx)) return@LaunchedEffect
         delay(450)
-        if (showNav) vm.navRect?.let { r -> p.navPkg?.let { Embedder.launch(ctx, it, r) } }
-        if (showMedia && embedMedia) vm.mediaRect?.let { r -> Embedder.launch(ctx, p.mediaPkg, r) }
+        if (showNav) vm.navRect?.let { r -> p.navPkg?.let { vm.placeInPanel(ctx, it, r) } }
+        if (showMedia && embedMedia) vm.mediaRect?.let { r -> vm.placeInPanel(ctx, p.mediaPkg, r) }
     }
 
     // Keeper: a hosted app that was closed from its own window (Back) or never started gets relaunched into its panel.
@@ -123,7 +123,7 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
             val med = if (showMedia && embedMedia) p.mediaPkg else null
             val dead = listOfNotNull(nav, med).filterNot { vm.tracker.alive(it) }   // in-memory lookup, fed by the hub's shared tracker
             if (!dragging && !vm.hasOverlay()) dead.forEach { pkg ->
-                (if (pkg == nav) vm.navRect else vm.mediaRect)?.let { Embedder.launch(ctx, pkg, it) }
+                (if (pkg == nav) vm.navRect else vm.mediaRect)?.let { vm.placeInPanel(ctx, pkg, it) }
             }
             delay(5_000)
         }

@@ -1,5 +1,6 @@
 package com.pasq96.headunit.radio
 
+import com.pasq96.headunit.system.Reflect
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -53,7 +54,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs by lazy { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
     private val fm3 = File("/system/app/FMAM/FM123").exists()
-    private val _state = MutableStateFlow(RadioState(bands = initialBands(), taOverlay = prefs.getBoolean("ta_overlay", !stockActive())))
+    private val _state = MutableStateFlow(RadioState(bands = initialBands(), taOverlay = if (prefs.contains("ta_overlay")) prefs.getBoolean("ta_overlay", false) else !stockActive()))
     override val state: StateFlow<RadioState> = _state.asStateFlow()
     private val _favs = MutableStateFlow(loadFavs())
     override val favorites: StateFlow<List<RadioFavorite>> = _favs.asStateFlow()
@@ -61,7 +62,6 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     override val canTune = true
     private var logJob: Job? = null
     private var pollJob: Job? = null
-    private var watchdog: Job? = null
     private var taJob: Job? = null
     private val audioMgr by lazy { ctx.getSystemService(AudioManager::class.java) }
     private var focus: AudioFocusRequest? = null
@@ -128,6 +128,10 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
                 if (!fw.ready) runCatching { fw.connect() }
                 runCatching { poll() }
                 checkScanEnd()
+                val now = SystemClock.elapsedRealtime()
+                if (_state.value.live && now - lastSeen > LIVE_MS) _state.update { it.copy(live = false) }
+                // an announcement whose end broadcast was missed must not stay on screen
+                if (_state.value.taActive && now - taSince > TA_MAX_MS) _state.update { it.copy(taActive = false) }
                 delay(if (_state.value.scanning) SCAN_POLL_MS else if (_state.value.live) POLL_MS else IDLE_POLL_MS)
             }
         }
@@ -141,22 +145,12 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
                 delay(wait)
             }
         }
-        watchdog = scope.launch {
-            while (isActive) {
-                delay(2_000)
-                val now = SystemClock.elapsedRealtime()
-                if (_state.value.live && now - lastSeen > LIVE_MS) _state.update { it.copy(live = false) }
-                // an announcement whose end broadcast was missed must not stay on screen
-                if (_state.value.taActive && now - taSince > TA_MAX_MS) _state.update { it.copy(taActive = false) }
-            }
-        }
     }
 
     override fun stop() {
         runCatching { ctx.unregisterReceiver(mediaRx) }
         pollJob?.cancel(); pollJob = null
         logJob?.cancel(); logJob = null
-        watchdog?.cancel(); watchdog = null
         synchronized(procLock) { running = false; proc?.destroy(); proc = null }
     }
 
@@ -196,18 +190,18 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     private fun poll() {
         val st0 = fw.get("getCurrentStation")
         // station object first, then the manager's own getters (the station is empty until the first tune after boot)
-        val f = st0?.let { (call0(it, "getFreq") as? Int)?.takeIf { v -> v > 0 } }
-            ?: fw.manager()?.let { m -> listOf("getCurrentFreq", "getCurrentFrequency", "getFreq").firstNotNullOfOrNull { n -> (call0(m, n) as? Int)?.takeIf { v -> v > 0 } } }
+        val f = st0?.let { (Reflect.get(it, "getFreq") as? Int)?.takeIf { v -> v > 0 } }
+            ?: fw.manager()?.let { m -> listOf("getCurrentFreq", "getCurrentFrequency", "getFreq").firstNotNullOfOrNull { n -> (Reflect.get(m, n) as? Int)?.takeIf { v -> v > 0 } } }
             ?: return
-        st0?.let { s -> (call0(s, "getBand") as? Int)?.let { bandOf(it) } }
+        st0?.let { s -> (Reflect.get(s, "getBand") as? Int)?.let { bandOf(it) } }
         apply(f)
         readList()
         val st = fw.get("getRadioStatus") ?: return
-        fun flag(n: String) = call0(st, n) as? Boolean
-        val ps = (call0(st, "getPsName") as? String)?.trim()
+        fun flag(n: String) = Reflect.get(st, n) as? Boolean
+        val ps = (Reflect.get(st, "getPsName") as? String)?.trim()
         val tpNow = flag("getStatusTP")
-        val ptyNow = call0(st, "getPty") as? Int
-        val rdsNow = (call0(st, "getRdsSwitch") ?: fw.get("getRdsSwitch")) as? Boolean
+        val ptyNow = Reflect.get(st, "getPty") as? Int
+        val rdsNow = (Reflect.get(st, "getRdsSwitch") ?: fw.get("getRdsSwitch")) as? Boolean
         touch {
             copy(ta = flag("getStatusTA") ?: ta, af = flag("getStatusAF") ?: af, stereoOn = flag("getStatusST") ?: stereoOn,
                 loc = flag("getStatusFMLOC") ?: loc, stereo = flag("getStereo") ?: stereo, ps = if (ps.isNullOrEmpty()) this.ps else ps,
@@ -217,6 +211,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
 
     private var listAt = 0L
     private var listLogged = false
+    private var listGetter: java.lang.reflect.Method? = null
 
     /** The radio's own station memory via getFreqList (no-arg or band-code arg; array, list or anything printing the numbers). */
     private fun readList() {
@@ -224,16 +219,13 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         if (now - listAt < (if (_state.value.scanning) 1_000L else LIST_MS)) return
         listAt = now
         val m = fw.manager() ?: return
-        val g = m.javaClass.methods.firstOrNull { it.name == "getFreqList" && (it.parameterCount == 0 || (it.parameterCount == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType)) } ?: return
+        val g = listGetter ?: m.javaClass.methods.firstOrNull { it.name == "getFreqList" && (it.parameterCount == 0 || (it.parameterCount == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType)) }
+            ?.also { listGetter = it } ?: return
         val raw = runCatching { if (g.parameterCount == 0) g.invoke(m) else g.invoke(m, _state.value.band.code) }.getOrNull() ?: return
         val text = when (raw) { is IntArray -> raw.joinToString(","); is Array<*> -> raw.joinToString(","); is Collection<*> -> raw.joinToString(","); else -> raw.toString() }
         if (!listLogged) { listLogged = true; Log.i(TAG, "getFreqList -> $text") }
-        presets(Regex("\\d+").findAll(text).joinToString(",") { it.value })
+        presets(RE_DIGITS.findAll(text).joinToString(",") { it.value })
     }
-
-    private val getters = java.util.concurrent.ConcurrentHashMap<String, java.lang.reflect.Method?>()
-    private fun call0(o: Any, name: String): Any? =
-        runCatching { getters.getOrPut("${o.javaClass.name}#$name") { o.javaClass.getMethod(name) }?.invoke(o) }.getOrNull()
 
     private fun initialBands(): List<Band> = buildList {
         add(Band.FM1); add(Band.FM2)
@@ -348,10 +340,9 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
      */
     private fun selectRadioChannel() {
         runCatching {
-            val mc = Class.forName("com.imotor.framework.media.IMAudioManager")
             val radio = Class.forName("com.imotor.framework.media.IMAudioManager\$Channel").enumConstants?.firstOrNull { (it as Enum<*>).name == "RADIO" } ?: return
-            val m = mc.getMethod("getInstance", Context::class.java).invoke(null, ctx)
-            mc.methods.first { it.name == "updateAudioChannel" && it.parameterCount == 2 }.invoke(m, ctx.packageName, radio)
+            val m = Reflect.instance("com.imotor.framework.media.IMAudioManager", ctx).getOrThrow()
+            Reflect.method(m.javaClass, "updateAudioChannel", 2)!!.invoke(m, ctx.packageName, radio)
         }.onFailure { Log.w(TAG, "updateAudioChannel: ${it.cause ?: it}") }
     }
 
@@ -493,6 +484,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         const val IDLE_POLL_MS = 3_000L
         const val LIST_MS = 4_000L
         val RE_NUM = Regex("\\d+(\\.\\d+)?")
+        val RE_DIGITS = Regex("\\d+")
         val RE_STATION = Regex("RadioControl: +---> onStationChanged: StationInfo \\{freq=(\\d+), band=(\\d)")
         val RE_WORK = Regex("WorkInfo \\{workMode=\\d+, seekType=\\d+, seekStatus=(\\d)")
         val RE_LIST = Regex("FM list: \\[([^\\]]*)\\]")

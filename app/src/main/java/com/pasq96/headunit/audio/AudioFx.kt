@@ -1,10 +1,9 @@
 package com.pasq96.headunit.audio
 
+import com.pasq96.headunit.system.Reflect
 import android.content.Context
 import android.util.Log
 import com.pasq96.headunit.R
-import java.lang.reflect.Method
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,14 +30,13 @@ class AudioFx(ctx: Context) {
     private var mgr: Any? = null
     private var hw: Any? = null
     private var logged = 0
-    private val methods = ConcurrentHashMap<String, Method>()
     private val _error = MutableStateFlow<String?>(null)
 
     /** Last firmware call that failed (cleared by the next success), shown on the equalizer screen. */
     val error: StateFlow<String?> = _error.asStateFlow()
 
     private fun manager(): Any? = mgr ?: synchronized(this) {
-        mgr ?: runCatching { Class.forName(AUDIO).getMethod("getInstance", Context::class.java).invoke(null, app) }
+        mgr ?: Reflect.instance(AUDIO, app)
             .onFailure { Log.w(TAG, "IMAudioManager: ${it.cause ?: it}"); _error.value = "IMAudioManager: ${(it.cause ?: it).javaClass.simpleName} ${(it.cause ?: it).message}" }.getOrNull()?.also { fixIdentity(it) }.also { mgr = it }
     }
 
@@ -67,7 +65,7 @@ class AudioFx(ctx: Context) {
     private fun call(name: String, vararg a: Any?): Any? {
         val o = manager() ?: return null
         return runCatching {
-            methods.getOrPut("$name/${a.size}") { o.javaClass.methods.first { it.name == name && it.parameterCount == a.size } }.invoke(o, *a)
+            (Reflect.method(o.javaClass, name, a.size) ?: throw NoSuchMethodException(name)).invoke(o, *a)
         }.recoverCatching {
             // the service applies the values first and only then broadcasts ACTION_EQ_CHANGED as the system context while
             // still running under our uid, which AppOps rejects: the DSP already has the change, so this one is not a failure
@@ -83,7 +81,7 @@ class AudioFx(ctx: Context) {
     fun info(): EqInfo? {
         val hzs = (call("getEqItemHzs") as? Array<*>)?.map { it.toString() } ?: return null
         val r = call("getEqItemRange")
-        fun bound(n: String, def: Int) = r?.let { runCatching { it.javaClass.getMethod(n).invoke(it) as Int }.getOrNull() } ?: def
+        fun bound(n: String, def: Int) = r?.let { Reflect.get(it, n) as? Int } ?: def
         val styles = ints(call("getEqStyles"))?.toList().orEmpty()
         return EqInfo(hzs, bound("min", -15), bound("max", 15), styles, styles.mapIndexed { i, s -> titleOf(i, s) })
     }
@@ -122,15 +120,13 @@ class AudioFx(ctx: Context) {
     fun setLoudness(on: Boolean) { scope.launch { call("setLoudnessOn", on) } }
 
     /** Audio DSP chip of this unit (persist.sys.audio.dsp), e.g. pt2348, bd37033, common. */
-    fun dsp(): String = runCatching {
-        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java).invoke(null, "persist.sys.audio.dsp", "") as? String
-    }.getOrNull().orEmpty()
+    fun dsp(): String = Reflect.systemProperty("persist.sys.audio.dsp")
 
     /** Loudness amount (pt2348 only, like the stock bar): null when the firmware has no such range. */
     fun loudnessRange(): IntRange? {
         if (dsp() != PT2348) return null
         val r = call("getLoudnessRange") ?: return null
-        fun bound(n: String) = runCatching { r.javaClass.getMethod(n).invoke(r) as Int }.getOrNull()
+        fun bound(n: String) = Reflect.get(r, n) as? Int
         val lo = bound("min") ?: return null
         val hi = bound("max") ?: return null
         return if (hi > lo) lo..hi else null
@@ -139,8 +135,8 @@ class AudioFx(ctx: Context) {
     fun setLoudnessLevel(v: Int) = queue("loud") { call("setLoudness", v) }
 
     fun subSupported(): Boolean = runCatching {
-        val h = hw ?: Class.forName(HARDWARE).getMethod("getInstance", Context::class.java).invoke(null, app).also { hw = it }
-        h!!.javaClass.getMethod("supportSubwooferMute").invoke(h) == true
+        val h = hw ?: Reflect.instance(HARDWARE, app).getOrThrow().also { hw = it }
+        Reflect.get(h, "supportSubwooferMute") == true
     }.getOrDefault(false)
     fun sub(): Boolean = call("isSubwooferEnabled") == true
     fun setSub(on: Boolean) { scope.launch { call("setSubwooferEnabled", on) } }

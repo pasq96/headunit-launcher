@@ -2,8 +2,9 @@
 
 package com.pasq96.headunit.phone
 
+import com.pasq96.headunit.system.activityIntent
+import kotlinx.coroutines.delay
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -149,7 +150,7 @@ object CallHub {
         if (missed) {
             CallNotifier.missed(ctx, names[number]?.takeIf { it.isNotEmpty() } ?: number.ifEmpty { ctx.getString(com.pasq96.headunit.R.string.call_unknown) })
             // Telecom writes the log row a moment later
-            main.postDelayed({ PhoneData.refreshMissed(ctx) }, 1_500)
+            io.launch { delay(1_500); PhoneData.refreshMissed(ctx) }
         }
     }
 
@@ -175,7 +176,7 @@ object CallHub {
         val info = CallInfo(SHADOW_ID, names[shadowNumber].orEmpty(), shadowNumber, callState, false, false, false, shadowSince)
         _ui.value = CallsUi(listOf(info), muted = shadowMuted)
         updateFloat()
-        runCatching { ctx.startActivity(Intent(ctx, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+        runCatching { ctx.startActivity(ctx.activityIntent<InCallActivity>()) }
     }
 
     private fun telecom() = appCtx?.getSystemService(TelecomManager::class.java)
@@ -289,13 +290,13 @@ class CallService : InCallService() {
         CallHub.attach(this)
         CallHub.add(applicationContext, call)
         // direct start: allowed for the dialer role and covered by SYSTEM_ALERT_WINDOW
-        runCatching { startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+        runCatching { startActivity(activityIntent<InCallActivity>()) }
     }
 
     override fun onCallRemoved(call: Call) { CallHub.remove(applicationContext, call) }
 
     override fun onBringToForeground(showDialpad: Boolean) {
-        runCatching { startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+        runCatching { startActivity(activityIntent<InCallActivity>()) }
     }
 
     override fun onCallAudioStateChanged(audioState: CallAudioState?) { CallHub.audioChanged(audioState) }

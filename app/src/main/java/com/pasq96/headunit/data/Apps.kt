@@ -1,5 +1,7 @@
 package com.pasq96.headunit.data
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -38,16 +40,19 @@ object AppRepo {
             .distinctBy { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
             .let { all ->
                 val seen = HashSet<String>()
-                all.map {
+                // first entry keeps the plain package key (saved prefs stay valid), further ones are keyed by activity
+                val keyed = all.map {
+                    it to if (seen.add(it.activityInfo.packageName)) it.activityInfo.packageName
+                        else ComponentName(it.activityInfo.packageName, it.activityInfo.name).flattenToString()
+                }
+                keyed.map { (it, key) -> async {
                     val pkg = it.activityInfo.packageName
-                    // first entry keeps the plain package key (saved prefs stay valid), further ones are keyed by activity
-                    val key = if (seen.add(pkg)) pkg else ComponentName(pkg, it.activityInfo.name).flattenToString()
                     val ai = it.activityInfo
                     val stamp = File(ai.applicationInfo.sourceDir).lastModified()
                     val icon = iconCache[key]?.takeIf { c -> c.first == stamp }?.second
                         ?: it.loadIcon(pm).toBitmap(ICON_PX, ICON_PX).asImageBitmap().also { b -> iconCache[key] = stamp to b }
                     AppInfo(key, it.loadLabel(pm).toString(), icon, pkg in navPkgs, pkg in musicPkgs)
-                }
+                } }.awaitAll()
             }
             .sortedBy { it.label.lowercase() }
     }
@@ -58,8 +63,7 @@ object AppRepo {
 
 /** Drawer order per [Prefs.sort]; custom order lists known packages first, unknown ones follow alphabetically. */
 fun orderedApps(apps: List<AppInfo>, p: Prefs, includeHidden: Boolean = false): List<AppInfo> {
-    val visible = if (includeHidden) apps else apps.filter { it.pkg !in p.hidden }
-    val alpha = visible.sortedBy { it.label.lowercase() }
+    val alpha = if (includeHidden) apps else apps.filter { it.pkg !in p.hidden }   // [AppRepo.load] sorts by label
     return when (p.sort) {
         AppSort.ALPHA -> alpha
         AppSort.USAGE -> alpha.sortedByDescending { p.usage[it.pkg] ?: 0 } // stable: ties stay alphabetical

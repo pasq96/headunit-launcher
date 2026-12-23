@@ -1,8 +1,8 @@
 package com.pasq96.headunit.tools
 
+import com.pasq96.headunit.system.Reflect
 import android.content.Context
 import android.util.Log
-import com.pasq96.headunit.radio.FrameworkJars
 import java.lang.reflect.Method
 
 /**
@@ -58,9 +58,7 @@ internal class CarVoltage(private val ctx: Context) {
     private fun connect() {
         tried = true
         val cls = "com.imotor.framework.vehicle.VehicleManager"
-        mgr = runCatching { Class.forName(cls).getMethod("getInstance", Context::class.java).invoke(null, ctx) }
-            .recoverCatching { Class.forName(cls, true, FrameworkJars.loader()).getMethod("getInstance", Context::class.java).invoke(null, ctx) }
-            .onFailure { Log.w(TAG, "VehicleManager: ${it.cause ?: it}") }.getOrNull()
+        mgr = Reflect.instance(cls, ctx).onFailure { Log.w(TAG, "VehicleManager: ${it.cause ?: it}") }.getOrNull()
         val c = mgr?.javaClass ?: return
         Log.i(TAG, "methods: " + c.methods.map { "${it.name}/${it.parameterCount}" }.distinct().sorted().joinToString(","))
         getters = c.methods.filter { it.parameterCount == 0 && NAME.containsMatchIn(it.name) && Number::class.javaObjectType.isAssignableFrom(wrap(it.returnType)) }

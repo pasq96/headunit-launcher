@@ -1,7 +1,7 @@
 package com.pasq96.headunit.phone
 
+import com.pasq96.headunit.system.activityIntent
 import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
 import com.pasq96.headunit.HeadUnitApp
 import com.pasq96.headunit.MainActivity
@@ -20,7 +20,7 @@ class DialActivity : Activity() {
         val hub = (application as HeadUnitApp).hub
         hub.closeOverlays()
         hub.screen = NativeApp.PHONE
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        startActivity(activityIntent<MainActivity>())
         finish()
     }
 }

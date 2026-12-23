@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- general -->
     <string name="app_name">HeadUnit Launcher</string>
     <string name="panel_nav">Navigation</string>
     <string name="panel_player">Player</string>
@@ -20,7 +21,6 @@
     <string name="tools_title">Car Tools</string>
     <string name="sec_system">System</string>
     <string name="stat_cpu_temp">CPU temp</string>
-    <string name="stat_ram_free">Free RAM</string>
     <string name="stat_battery">Car battery</string>
     <string name="stat_gps_speed">GPS speed</string>
     <string name="stat_no_fix">no fix</string>
@@ -33,13 +33,8 @@
     <string name="panels_nav_only">Map only</string>
     <string name="panels_player_only">Player only</string>
     <string name="mode_widget">Player: widget</string>
-    <string name="mode_app">Player: app</string>
     <string name="previews">App previews in panels</string>
     <string name="embed_windows">Windows in panels</string>
-    <string name="tab_music">Music</string>
-    <string name="tab_radio">Radio</string>
-    <string name="mode_radio">FM radio</string>
-    <string name="sec_emergency">Emergency exit</string>
     <string name="not_set">not set</string>
     <string name="settings_title">Settings</string>
     <string name="sec_look">Appearance</string>
@@ -83,9 +78,7 @@
     <string name="am_step">AM step</string>
     <string name="presets_import">Import presets</string>
     <string name="radio_open_stock">Open stock radio</string>
-    <string name="radio_stock">Stock radio</string>
     <string name="radio_no_data">Frequency unavailable: grant permissions from internal ADB and restart the app</string>
-    <string name="radio_hint">Tap: recall · long-press: save or clear</string>
     <string name="sec_dock">Dock</string>
     <string name="dock_overlay">Dock always on top</string>
     <string name="clock_24h">24-hour clock</string>
@@ -102,7 +95,6 @@
     <string name="src_all">All</string>
     <string name="src_broadcast">Broadcast</string>
     <string name="src_setting">Setting</string>
-    <string name="src_sysfs">sysfs file</string>
     <string name="led_invert">Invert signal</string>
     <string name="led_state">Detected state</string>
     <string name="led_on">LEDs on</string>
@@ -216,9 +208,6 @@
     <string name="music_no_access">No tracks found. Grant permissions from settings (Grant permissions) to read storage.</string>
     <string name="music_empty">No tracks found on internal storage or USB.</string>
     <string name="bt_no_access">Notification access is needed to control Bluetooth music.</string>
-    <string name="bt_idle">No Bluetooth playback</string>
-    <string name="files_internal">Internal storage</string>
-    <string name="files_usb">USB %1$d</string>
     <string name="files_denied">Access denied. Grant permissions from settings (Grant permissions).</string>
     <string name="files_empty">Empty folder</string>
     <string name="grant_storage">File access</string>
@@ -240,7 +229,6 @@
     <string name="phone_recents">Recents</string>
     <string name="phone_contacts">Contacts</string>
     <string name="phone_favorites">Favorites</string>
-    <string name="phone_count">%1$d contacts</string>
     <string name="phone_need_perm">Calls, contacts and call log permissions are needed.</string>
     <string name="phone_grant">Grant permissions</string>
     <string name="phone_call_fail">Call not started: Bluetooth phone connected?</string>
@@ -266,4 +254,199 @@
     <string name="eq_p_house">House</string>
     <string name="eq_p_trance">Trance</string>
     <string name="eq_p_hiphop">Hip-hop</string>
+
+    <!-- core -->
+    <string name="grant_dump">System diagnostics (DUMP)</string>
+
+    <!-- core2 -->
+    <string name="core_link_title">Phone link</string>
+    <string name="core_link_carplay">Apple CarPlay</string>
+    <string name="core_link_aauto">Android Auto</string>
+    <string name="core_link_airplay">AirPlay</string>
+    <string name="core_link_androidlink">Android Link</string>
+    <string name="core_link_carlife">CarLife</string>
+    <string name="core_link_carlink">CarLink</string>
+    <string name="core_link_hicar">HiCar</string>
+    <string name="core_link_none">No phone link mode is available on this unit.</string>
+    <string name="core_link_fail">Could not start the link app.</string>
+    <string name="core_stock_title">Stock apps</string>
+    <string name="core_stock_warn">Disabling a stock app can remove unit features. Nothing is disabled automatically and every app can be re-enabled here.</string>
+    <string name="core_stock_adb">Command failed: USB debugging and network ADB must be on.</string>
+    <string name="core_stock_disable">Disable</string>
+    <string name="core_stock_confirm">Confirm</string>
+    <string name="core_stock_enable">Re-enable</string>
+    <string name="core_stock_missing">Not installed</string>
+    <string name="core_cover_full">Covered by the launcher</string>
+    <string name="core_cover_partial">Partly covered</string>
+    <string name="core_cover_none">Not covered</string>
+    <string name="core_pkg_dialer">Calls</string>
+    <string name="core_pkg_contacts">Contacts</string>
+    <string name="core_pkg_phoneconnect">Phone link</string>
+    <string name="core_pkg_fmam">Radio</string>
+    <string name="core_note_music">Native player with queue and favourites</string>
+    <string name="core_note_btmusic">Native control of the Bluetooth session</string>
+    <string name="core_note_files">Native browser, file operations are limited</string>
+    <string name="core_note_eq">Native equalizer, also answers the stock EQ shortcuts</string>
+    <string name="core_note_dialer">Native call screen, needs the default dialer role</string>
+    <string name="core_note_contacts">Native keypad, contacts and recents</string>
+    <string name="core_note_phoneconnect">Native CarPlay, Android Auto and Link selector</string>
+    <string name="core_note_fmam">Owns the radio audio: disabling it silences the radio</string>
+
+    <!-- media -->
+    <string name="eq_s_standard">Standard</string>
+    <string name="eq_s_pop">Pop</string>
+    <string name="eq_s_rock">Rock</string>
+    <string name="eq_s_jazz">Jazz</string>
+    <string name="eq_s_classic">Classic</string>
+    <string name="eq_s_surround">Surround</string>
+    <string name="eq_s_heavy_bass">Heavy bass</string>
+    <string name="eq_s_custom">Custom</string>
+    <string name="eq_styles">Styles</string>
+    <string name="eq_loudness_level">Loudness amount</string>
+    <string name="music_tab_all">All</string>
+    <string name="music_tab_fav">Favourites</string>
+    <string name="music_tab_recent">Recent</string>
+    <string name="music_tab_folders">Folders</string>
+    <string name="music_src_all">All</string>
+    <string name="music_autoplay">Autoplay</string>
+    <string name="music_fav_empty">No favourites yet: tap the heart in the player.</string>
+    <string name="music_recent_empty">Nothing played recently.</string>
+    <string name="music_folder_empty">No tracks in this folder.</string>
+    <string name="bt_not_linked">Connect your phone over Bluetooth to play its music.</string>
+    <string name="bt_linked_idle">Phone connected: start playback on the phone.</string>
+    <string name="bt_settings">Bluetooth settings</string>
+    <string name="files_hd">Internal storage</string>
+    <string name="files_sd">SD card</string>
+    <string name="files_usb_stick">USB drive</string>
+    <string name="files_copy">Copy</string>
+    <string name="files_cut">Move</string>
+    <string name="files_paste">Paste here</string>
+    <string name="files_delete">Delete</string>
+    <string name="files_rename">Rename</string>
+    <string name="files_new_folder">New folder</string>
+    <string name="files_search">Search</string>
+    <string name="files_select">Select</string>
+    <string name="files_selected">%1$d selected</string>
+    <string name="files_ok">OK</string>
+    <string name="files_cancel">Cancel</string>
+    <string name="files_confirm_delete">Delete %1$d items? This cannot be undone.</string>
+    <string name="files_no_results">No results</string>
+    <string name="files_searching">Searching…</string>
+    <string name="files_working">Working…</string>
+    <string name="files_no_app">No app can open this file</string>
+    <string name="files_err">Operation failed</string>
+    <string name="files_err_readonly">Read-only folder</string>
+    <string name="files_err_nospace">Not enough space</string>
+    <string name="files_err_into_self">A folder cannot be copied into itself</string>
+    <string name="files_err_same">Source and destination are the same</string>
+    <string name="files_err_exists">An item with this name already exists</string>
+    <string name="files_err_name">Invalid name</string>
+
+    <!-- media2 -->
+    <string name="music_channel">Music playback</string>
+    <string name="files_install_allow">Allow installs from this app, then open the file again</string>
+    <string name="files_sort_name">Name</string>
+    <string name="files_sort_size">Size</string>
+    <string name="files_sort_date">Date</string>
+    <string name="files_hidden">Hidden</string>
+    <string name="files_working_pct">Working… %1$d%%</string>
+    <string name="bt_autoplay">Autoplay</string>
+    <string name="bt_queue">Queue</string>
+    <string name="bt_queue_back">Player</string>
+
+    <!-- radiophone -->
+    <string name="radio_favorites">Favorites</string>
+    <string name="radio_memories">Memories</string>
+    <string name="radio_fav_add">Add to favorites</string>
+    <string name="radio_fav_empty">No favorites yet: tap the star to add the tuned station</string>
+    <string name="radio_fav_rename">Rename</string>
+    <string name="radio_fav_name_hint">Station name</string>
+    <string name="radio_ok">OK</string>
+    <string name="radio_cancel">Cancel</string>
+    <string name="radio_freq_enter">Frequency</string>
+    <string name="radio_freq_invalid">Invalid frequency</string>
+    <string name="radio_pty">PTY</string>
+    <string name="radio_pty_title">Programme type</string>
+    <string name="radio_pty_list">None|News|Current affairs|Information|Sport|Education|Drama|Culture|Science|Varied|Pop music|Rock music|Easy listening|Light classical|Serious classical|Other music|Weather|Finance|Children\'s|Social affairs|Religion|Phone-in|Travel|Leisure|Jazz|Country|National music|Oldies|Folk|Documentary|Alarm test|Alarm</string>
+    <string name="radio_traffic">Traffic announcement</string>
+    <string name="radio_traffic_cancel">Dismiss</string>
+    <string name="phone_call_last_none">No recently dialled number</string>
+    <string name="phone_filter_all">All</string>
+    <string name="phone_filter_missed">Missed</string>
+    <string name="phone_sync_failed">Sync failed: check the connected phone and try again</string>
+    <string name="phone_set_default">Set as phone app</string>
+    <string name="phone_in_call_open">Call in progress: open</string>
+    <string name="call_incoming">Incoming call</string>
+    <string name="call_dialing">Calling…</string>
+    <string name="call_active">In call</string>
+    <string name="call_hold">On hold</string>
+    <string name="call_waiting">Second call</string>
+    <string name="call_conference">Conference</string>
+    <string name="call_unknown">Unknown number</string>
+    <string name="call_answer">Answer</string>
+    <string name="call_reject">Decline</string>
+    <string name="call_end">End</string>
+    <string name="call_mute">Mute</string>
+    <string name="call_keypad">Keypad</string>
+    <string name="call_audio_car">Car audio</string>
+    <string name="call_audio_phone">Phone audio</string>
+    <string name="call_swap">Swap</string>
+    <string name="call_merge">Merge</string>
+    <string name="call_hold_toggle">Hold</string>
+    <string name="call_hide_pad">Hide</string>
+
+    <!-- radiophone2 -->
+    <string name="phone_missed_title">Missed call</string>
+    <string name="phone_settings">Options</string>
+    <string name="phone_syncing_n">Syncing… %1$d contacts</string>
+    <string name="phone_opt_autoanswer">Auto-answer</string>
+    <string name="phone_opt_off">Off</string>
+    <string name="phone_opt_reject_sms">Decline with SMS</string>
+    <string name="phone_opt_reject_sms_hint">The caller gets the text below when you decline</string>
+    <string name="phone_opt_reject_text">I am driving, I will call you back</string>
+    <string name="phone_opt_float">Call window over apps</string>
+    <string name="phone_opt_float_hint">Hidden while reversing</string>
+    <string name="phone_opt_float_perm">The overlay permission is needed</string>
+    <string name="phone_opt_grant">Grant</string>
+    <string name="radio_ta_overlay">TA alert</string>
+
+    <!-- ui -->
+    <string name="ui_close">Close</string>
+    <string name="ui_loading">Loading…</string>
+    <string name="dock_media">Media controls in the dock</string>
+    <string name="dock_media_hint">Shown while the music panel is out of sight</string>
+    <string name="page_media">Media</string>
+    <string name="page_perms">Permissions</string>
+
+    <!-- ui2 -->
+    <string name="a11y_prev">Previous</string>
+    <string name="a11y_next">Next</string>
+    <string name="a11y_play">Play</string>
+    <string name="a11y_pause">Pause</string>
+    <string name="a11y_up">Up</string>
+    <string name="a11y_down">Down</string>
+    <string name="a11y_show">Show</string>
+    <string name="a11y_hide">Hide</string>
+    <string name="a11y_panels">Switch panels</string>
+    <string name="a11y_favourite">Favourite</string>
+    <string name="a11y_equalizer">Equalizer</string>
+    <string name="a11y_shuffle">Shuffle</string>
+    <string name="a11y_repeat">Repeat</string>
+    <string name="a11y_refresh">Refresh</string>
+    <string name="a11y_radio">Radio</string>
+    <string name="a11y_delete">Delete</string>
+    <string name="a11y_seek_up">Seek up</string>
+    <string name="a11y_seek_down">Seek down</string>
+    <string name="a11y_step_up">Step up</string>
+    <string name="a11y_step_down">Step down</string>
+    <string name="a11y_settings">Settings</string>
+    <string name="a11y_apps">Apps</string>
+    <string name="a11y_info">Info</string>
+    <string name="veh_reverse">Reverse</string>
+    <string name="veh_acc">ACC</string>
+    <string name="veh_ill">ILL</string>
+    <string name="veh_brake">Parking brake</string>
+    <string name="veh_on">on</string>
+    <string name="veh_off">off</string>
+    <string name="veh_unknown">n/a</string>
 </resources>

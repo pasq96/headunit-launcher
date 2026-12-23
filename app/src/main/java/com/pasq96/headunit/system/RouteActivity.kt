@@ -1,5 +1,6 @@
 package com.pasq96.headunit.system
 
+import com.pasq96.headunit.system.activityIntent
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -43,7 +44,7 @@ class RouteActivity : Activity() {
     }
 
     private fun toLauncher() {
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        startActivity(activityIntent<MainActivity>())
         finish()
     }
 

@@ -1,5 +1,6 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.LauncherHub
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.Color

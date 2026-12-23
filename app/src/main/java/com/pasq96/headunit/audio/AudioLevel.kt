@@ -31,6 +31,7 @@ object AudioLevel {
     private var opening = false
     private var wanted = false
     private var asleep = false
+    private var grantTried = false     // adb unreachable: do not scan its ports again on every play
     private var peak = 0.05f
     private var smooth = 0f
     private var rms = 0f
@@ -45,8 +46,10 @@ object AudioLevel {
         opening = true
         thread(name = "audio-level") {
             try {
-                if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED && !grantTried) {
+                    grantTried = true
                     InternalAdb.run(app, "pm grant ${app.packageName} android.permission.RECORD_AUDIO")
+                }
                 open()
             } finally { opening = false }
         }
@@ -76,6 +79,7 @@ object AudioLevel {
     @Synchronized
     fun screen(ctx: Context, on: Boolean) {
         asleep = !on
+        if (!on) grantTried = false   // one new attempt after the next wake
         if (!on) close() else if (wanted) start(ctx)
     }
 

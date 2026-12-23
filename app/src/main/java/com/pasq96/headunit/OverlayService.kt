@@ -1,5 +1,6 @@
 package com.pasq96.headunit
 
+import com.pasq96.headunit.system.overlayParams
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,7 +11,6 @@ import android.os.PowerManager
 import android.content.IntentFilter
 import android.content.BroadcastReceiver
 import android.content.Intent
-import android.graphics.PixelFormat
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
@@ -98,10 +98,10 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenRx) }
-        dockView?.let { runCatching { wm.removeView(it) } }
-        handleView?.let { runCatching { wm.removeView(it) } }
-        brightView?.let { runCatching { wm.removeView(it) } }
-        panelView?.let { runCatching { wm.removeView(it) } }
+        remove(dockView)
+        remove(handleView)
+        remove(brightView)
+        remove(panelView)
         shieldViews.values.forEach { runCatching { wm.removeView(it.first) } }; shieldViews.clear()
         dockView = null; panelView = null
         hub.dockInOverlay = false; hub.overlayInWindow = false
@@ -110,6 +110,8 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
+    private fun remove(v: View?) { if (v != null) runCatching { wm.removeView(v) } }
+
     @Volatile private var dockHidden = false
     private var reversing = false
     @Volatile private var peekUntil = 0L
@@ -117,7 +119,7 @@ class OverlayService : Service() {
 
     /** Edge tab while the dock is hidden; a tap or a swipe from the edge shows the dock for [PEEK_MS]. */
     private fun updateHandle(p: Prefs, show: Boolean) {
-        if (!show) { handleView?.let { runCatching { wm.removeView(it) } }; handleView = null; return }
+        if (!show) { remove(handleView); handleView = null; return }
         val d = resources.displayMetrics.density
         val long = (220 * d).roundToInt(); val thick = (36 * d).roundToInt()
         val lp = when (p.dock) {
@@ -160,21 +162,21 @@ class OverlayService : Service() {
         if (!hub.prefsLoaded) return   // defaults would add a dock that is removed again a moment later (visible flicker)
         if (reversing) {
             // camera view: nothing of ours may sit above it; the dock stays "owned" so the in-activity one does not show
-            dockView?.let { runCatching { wm.removeView(it) } }
+            remove(dockView)
             dockView = null
             updateHandle(p, false)
             return
         }
         if (dockHidden && p.dockOverlay) {
             // hidden but still "owned" by the service, so the in-activity dock does not pop up behind it
-            dockView?.let { runCatching { wm.removeView(it) } }
+            remove(dockView)
             dockView = null
             updateHandle(p, true)
             return
         }
         updateHandle(p, false)
         if (!p.dockOverlay) {
-            dockView?.let { runCatching { wm.removeView(it) } }
+            remove(dockView)
             dockView = null; hub.dockInOverlay = false
             return
         }
@@ -249,11 +251,11 @@ class OverlayService : Service() {
     /** addView can fail (overlay permission revoked, window token gone): log it and let the caller keep its state consistent. */
     private fun tryAdd(v: View, lp: WindowManager.LayoutParams): Boolean = try { wm.addView(v, lp); true } catch (e: Exception) { Log.w("HUOverlay", "addView failed", e); false }
 
-    private fun params(w: Int, h: Int, gravity: Int, inScreen: Boolean = true, focusable: Boolean = false) = WindowManager.LayoutParams(
-        w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+    private fun params(w: Int, h: Int, gravity: Int, inScreen: Boolean = true, focusable: Boolean = false) = overlayParams(
+        w, h,
         (if (focusable) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or (if (inScreen) WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN else 0) or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-        PixelFormat.TRANSLUCENT,
-    ).also { it.gravity = gravity }
+        gravity,
+    )
 
     /** ComposeView is final: a panel window that must catch BACK wraps it in a FrameLayout that sees the key first. */
     private fun backCatcher(onBack: () -> Unit, content: @Composable () -> Unit): View = object : FrameLayout(this) {

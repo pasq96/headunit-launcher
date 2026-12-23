@@ -9,6 +9,10 @@ val storePath = System.getenv("KEYSTORE_PATH")?.let { rootProject.file("app").re
 composeCompiler {
     // Prefs/AppInfo hold Maps and Drawables the compiler cannot prove immutable: treat them as stable so rows skip recomposition.
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+    // Build time: the APK is sideloaded and nothing collects crash traces, so no Compose mapping file (two extra tasks
+    // after R8) and no composition trace markers (profiler only, more code to shrink and run).
+    includeComposeMappingFile.set(false)
+    includeTraceMarkers.set(false)
 }
 
 android {
@@ -51,7 +55,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     androidResources { localeFilters += listOf("it", "en") }
-    buildFeatures { compose = true; buildConfig = true }
+    buildFeatures { compose = true }
+    // Play-only and tooling metadata: a sideloaded APK needs neither
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
     // Transitive AndroidX .so files ship as-is (the runner has no NDK to strip them): skip the strip step and its warning.
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version", "DebugProbesKt.bin", "/META-INF/LICENSE*", "/META-INF/NOTICE*", "/META-INF/DEPENDENCIES", "/META-INF/versions/**")
@@ -65,11 +71,10 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.compose.runtime)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
-    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    implementation(libs.androidx.profileinstaller)
 }

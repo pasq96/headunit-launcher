@@ -35,7 +35,7 @@ import com.pasq96.headunit.ui.Chip
 import com.pasq96.headunit.ui.EmptyState
 import com.pasq96.headunit.ui.G
 import com.pasq96.headunit.ui.Info
-import com.pasq96.headunit.ui.LauncherHub
+import com.pasq96.headunit.LauncherHub
 import com.pasq96.headunit.ui.Ok
 import com.pasq96.headunit.ui.Rad
 import com.pasq96.headunit.ui.ScreenHeader

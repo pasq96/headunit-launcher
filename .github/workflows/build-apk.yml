@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      # silences the git "default branch" hint that checkout would print
+      - run: git config --global init.defaultBranch main
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: '21' }
@@ -59,7 +61,7 @@ jobs:
         run: |
           set -o pipefail
           [[ "$GITHUB_REF" == refs/tags/v* ]] && export VERSION_NAME="${GITHUB_REF_NAME#v}"
-          ./gradlew assembleRelease --no-daemon --no-configuration-cache --parallel --build-cache -Pkotlin.compiler.execution.strategy=in-process "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8 -XX:+UseParallelGC" --warning-mode summary --console=plain $ST 2>&1 | python3 -u .github/scripts/stamp.py | tee build.log
+          ./gradlew assembleRelease --no-daemon --no-configuration-cache --parallel --build-cache -Pkotlin.compiler.execution.strategy=in-process "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8 -XX:+UseParallelGC" --warning-mode all --console=plain $ST 2>&1 | python3 -u .github/scripts/stamp.py | tee build.log
       - name: Task times
         if: always()
         run: |

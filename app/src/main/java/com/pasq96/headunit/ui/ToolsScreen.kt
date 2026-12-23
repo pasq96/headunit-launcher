@@ -1,13 +1,11 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.LauncherHub
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,8 +83,8 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
     var topTried by remember { mutableStateOf(false) }
 
     LaunchedEffect(st) { st?.let { s -> battery.add(s.battV); temp.add(s.cpuC); ram.add((s.ramTotalMb - s.ramFreeMb).toFloat()) } }
-    LaunchedEffect(gps) { while (true) { spd.add(speedNow); delay(p.toolsIntervalSec * 1000L) } }
-    LaunchedEffect(Unit) {
+    WhileStarted(gps) { while (true) { spd.add(speedNow); delay(p.toolsIntervalSec * 1000L) } }
+    WhileStarted {
         withContext(Dispatchers.IO) { CarTools.probeScreen(ctx) }
         while (true) {
             top = withContext(Dispatchers.IO) { SysTop.snapshot(ctx) }
@@ -217,7 +214,7 @@ private fun Uptime(st: Any?) {
 @Composable
 private fun ScreenCard(vm: LauncherHub, accent: Color) {
     val ctx = LocalContext.current
-    val canWrite = CarTools.canWriteSettings(ctx)
+    val canWrite = remember { CarTools.canWriteSettings(ctx) }   // granting it leaves this screen, so it is read again
     var level by remember { mutableFloatStateOf(CarTools.brightnessFraction(ctx)) }
     var applied by remember { mutableFloatStateOf(level) }
     var failed by remember { mutableStateOf(false) }
@@ -229,7 +226,7 @@ private fun ScreenCard(vm: LauncherHub, accent: Color) {
         }
         if (!canWrite) Box(Modifier.padding(top = Sp.s)) {
             Chip(str(R.string.write_grant), false, accent, icon = G.SUN) {
-                ctx.openOutside(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+                openWriteSettings(ctx)
             }
         } else {
             SimpleSlider(level, accent, { level = it; if (abs(it - applied) > 0.03f) commit(it) }, onDone = { commit(level) })

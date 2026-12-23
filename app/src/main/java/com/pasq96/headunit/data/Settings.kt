@@ -1,5 +1,7 @@
 package com.pasq96.headunit.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -163,7 +165,7 @@ object K {
 }
 
 class SettingsStore(private val ctx: Context) {
-    val prefs: Flow<Prefs> = ctx.store.data.catch { emit(emptyPreferences()) }.map(::read)
+    val prefs: Flow<Prefs> = ctx.store.data.catch { emit(emptyPreferences()) }.map(::read).flowOn(Dispatchers.Default)
 
     private fun read(p: Preferences) = Prefs(
         ratio = (p[K.ratio] ?: 0.65f).coerceIn(MIN_RATIO, MAX_RATIO),
@@ -225,7 +227,6 @@ class SettingsStore(private val ctx: Context) {
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) = ctx.store.edit { it[key] = value }
     suspend fun setEnum(key: Preferences.Key<String>, value: Enum<*>) = set(key, value.name)
-    suspend fun setPinned(v: List<String>) = set(K.pinned, v.joinToString(","))
 
     /** Adds or removes [item] in a comma list inside one DataStore transaction, so quick taps never overwrite each other. */
     suspend fun toggleIn(key: Preferences.Key<String>, item: String) {

@@ -16,7 +16,8 @@ object NotifCovers {
     val map: StateFlow<Map<String, Bitmap>> = _map.asStateFlow()
 
     fun put(pkg: String, bmp: Bitmap?) {
-        _map.update { m -> if (bmp == null) m - pkg else if (m[pkg] === bmp) m else m + (pkg to bmp) }
+        // a re-posted notification carries a new Bitmap with the same pixels: not a change
+        _map.update { m -> if (bmp == null) m - pkg else if (m[pkg]?.let { it === bmp || it.sameAs(bmp) } == true) m else m + (pkg to bmp) }
     }
 
     fun clear() { _map.value = emptyMap() }

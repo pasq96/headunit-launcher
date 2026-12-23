@@ -1,5 +1,6 @@
 package com.pasq96.headunit.phone
 
+import com.pasq96.headunit.ui.WhileStarted
 import androidx.compose.foundation.layout.BoxWithConstraints
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -37,7 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,7 +126,7 @@ private fun statusText(c: CallInfo, waiting: Boolean): String = str(
 private fun Elapsed(c: CallInfo, color: Color, k: Float) {
     if (c.connectMs <= 0L || !(c.active || c.holding)) return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(c.connectMs) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
+    WhileStarted(c.connectMs) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
     val s = ((now - c.connectMs) / 1_000).coerceAtLeast(0)
     Txt(if (s >= 3_600) "%d:%02d:%02d".format(s / 3_600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60), (44 * k).toInt(), color, bold = true, modifier = Modifier.padding(top = 4.dp), align = TextAlign.Center)
 }

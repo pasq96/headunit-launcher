@@ -163,15 +163,7 @@ class MusicPlayer(private val ctx: Context) {
         out.sortBy { it.title.lowercase() }
     }
 
-    /** Library entries for stored uris, in the stored order; entries no longer on disk are dropped. */
-    fun resolve(uris: List<String>): List<Track> {
-        val by = _library.value.associateBy { it.uri.toString() }
-        return uris.mapNotNull { by[it] }
-    }
-
     // ---- favourites, recents, autoplay ----
-
-    fun isFavourite(t: Track) = t.uri.toString() in _favourites.value
 
     fun toggleFavourite(t: Track) { store.toggleFavourite(t.uri.toString()); _favourites.value = store.favourites() }
 
@@ -407,7 +399,14 @@ class MusicPlayer(private val ctx: Context) {
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(ctx, uri)
-            r.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            r.embeddedPicture?.let {
+                // tag pictures can be several thousand pixels wide: decode near the size actually drawn
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(it, 0, it.size, o)
+                o.inSampleSize = (maxOf(o.outWidth, o.outHeight) / 512).coerceAtLeast(1)
+                o.inJustDecodeBounds = false
+                BitmapFactory.decodeByteArray(it, 0, it.size, o)
+            }
         } catch (e: Exception) {
             null
         } finally {

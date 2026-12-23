@@ -95,10 +95,7 @@ object InternalAdb {
     @Volatile private var lastPort = 0
     private const val TAG = "HUAdb"
 
-    private fun prop(name: String): Int = runCatching {
-        val c = Class.forName("android.os.SystemProperties")
-        (c.getMethod("get", String::class.java).invoke(null, name) as String).trim().toInt()
-    }.getOrDefault(0)
+    private fun prop(name: String): Int = Reflect.systemProperty(name).trim().toIntOrNull() ?: 0
 
     /** Candidate local adbd ports: last working one, system properties, then the classic 5555. */
     private fun candidates(): List<Int> =

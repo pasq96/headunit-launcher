@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="ui_close">Chiudi</string>
-    <string name="ui_loading">Caricamento…</string>
-    <string name="dock_media">Controlli musica nella dock</string>
-    <string name="dock_media_hint">Compaiono quando il riquadro musica non è visibile</string>
-    <string name="page_media">Media</string>
-    <string name="page_perms">Permessi</string>
-</resources>

@@ -1,5 +1,6 @@
 package com.pasq96.headunit.media
 
+import java.net.URI
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -7,7 +8,6 @@ import android.util.Log
 import android.util.LruCache
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,7 +38,10 @@ internal object CoverLookup {
         bmp
     }
 
-    private fun norm(s: String) = s.lowercase().replace(Regex("\\(.*?\\)|\\[.*?]"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private val bracketed = Regex("\\(.*?\\)|\\[.*?]")
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")
+
+    private fun norm(s: String) = s.lowercase().replace(bracketed, "").replace(nonWord, " ").trim()
 
     private fun same(a: String, b: String) = a.isNotEmpty() && b.isNotEmpty() && (a.contains(b) || b.contains(a))
 
@@ -56,7 +59,7 @@ internal object CoverLookup {
     }
 
     private fun open(url: String): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 5_000; readTimeout = 5_000 }
+        (URI.create(url).toURL().openConnection() as HttpURLConnection).apply { connectTimeout = 5_000; readTimeout = 5_000 }
 
     private fun get(url: String): String = open(url).inputStream.bufferedReader().use { it.readText() }
 }

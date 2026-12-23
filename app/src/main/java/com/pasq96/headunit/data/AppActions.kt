@@ -1,12 +1,12 @@
 package com.pasq96.headunit.data
 
 import android.app.ActivityManager
+import com.pasq96.headunit.system.InternalAdb
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.Settings
-import com.pasq96.headunit.system.InternalAdb
 import java.util.concurrent.TimeUnit
 
 /** Per-app quick actions. Privileged ones try a shell (works if the unit exposes su/adb uid), else degrade to a normal-permission path. */

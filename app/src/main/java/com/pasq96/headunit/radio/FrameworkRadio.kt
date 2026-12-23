@@ -1,18 +1,16 @@
 package com.pasq96.headunit.radio
 
+import com.pasq96.headunit.system.Reflect
 import android.content.Context
 import android.util.Log
-import java.lang.reflect.Method
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Reflection wrapper around com.imotor.framework.radio.RadioManager, the firmware class the stock radio drives
  * (static getInstance(Context); seekToNext/Prev, fineTuneNext/Prev, scanAS, stopWork, switchAf/Ta/Stereo, toggleLOC,
- * switchWaveband(int), play(band, freq, index), getCurrentStation, getRadioStatus). Methods are resolved once.
+ * switchWaveband(int), play(band, freq, index), getCurrentStation, getRadioStatus). Lookups are cached by [Reflect].
  */
 internal class FrameworkRadio(private val ctx: Context) {
     @Volatile private var mgr: Any? = null
-    private val cache = ConcurrentHashMap<String, Method>()
     private var failures = 0
 
     val ready get() = mgr != null
@@ -22,9 +20,7 @@ internal class FrameworkRadio(private val ctx: Context) {
     fun connect() {
         if (mgr != null) return
         mgr = CLASSES.firstNotNullOfOrNull { n ->
-            runCatching { Class.forName(n).getMethod("getInstance", Context::class.java).invoke(null, ctx) }
-                .recoverCatching { Class.forName(n, true, FrameworkJars.loader()).getMethod("getInstance", Context::class.java).invoke(null, ctx) }
-                .onFailure { Log.w(TAG, "$n.getInstance: ${it.cause ?: it}") }.getOrNull()
+            Reflect.instance(n, ctx).onFailure { Log.w(TAG, "$n.getInstance: ${it.cause ?: it}") }.getOrNull()
         }
         mgr?.let { m ->
             Log.i(TAG, "manager ${m.javaClass.name}: " + m.javaClass.methods.map { it.name }.distinct().sorted().joinToString(","))
@@ -47,9 +43,7 @@ internal class FrameworkRadio(private val ctx: Context) {
     }
 
     private fun invoke(target: Any, name: String, args: Array<out Any?>): Any? {
-        val m = cache.getOrPut("${target.javaClass.name}#$name/${args.size}") {
-            target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == args.size } ?: throw NoSuchMethodException(name)
-        }
+        val m = Reflect.method(target.javaClass, name, args.size) ?: throw NoSuchMethodException(name)
         val conv = Array(args.size) { i ->
             val t = m.parameterTypes[i]
             if (t == Int::class.javaPrimitiveType || t == Int::class.javaObjectType) (args[i] as Number).toInt() else args[i]
@@ -64,14 +58,4 @@ internal class FrameworkRadio(private val ctx: Context) {
         val NONE = emptyArray<Any?>()
         val CLASSES = listOf("com.imotor.framework.radio.RadioManager", "com.imotor.framework.radio.LocalRadioManager")
     }
-}
-
-/** Vendor framework jars outside the boot classpath: one lazy loader over every jar in the framework dirs. */
-internal object FrameworkJars {
-    private val loader by lazy {
-        val jars = listOf("/system/framework", "/system_ext/framework", "/vendor/framework", "/product/framework", "/oem/framework")
-            .flatMap { d -> java.io.File(d).listFiles { f -> f.name.endsWith(".jar") }?.toList().orEmpty() }
-        dalvik.system.PathClassLoader(jars.joinToString(":") { it.path }, FrameworkJars::class.java.classLoader)
-    }
-    fun loader(): ClassLoader = loader
 }

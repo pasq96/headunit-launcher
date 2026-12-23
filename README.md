@@ -112,8 +112,12 @@ sensori, soglia temperatura, avvio automatico, ripristino al risveglio, stato de
 
 ## Struttura
 
-`ui/` Compose (home, dock, drawer, pannelli) · `embed/` strategie di embedding · `media/` MediaSession e listener ·
-`system/` LED tasti e tema auto · `radio/` radio FM nativa · `tools/` temperatura, RAM, batteria, GPS, luminosità, overlay notte · `data/` DataStore e app installate.
+Radice del package: `MainActivity`, `OverlayService`, `LauncherHub` (stato di processo condiviso da activity, servizi e receiver).
+
+- `ui/` Compose, un file per responsabilità: `Theme`/`Kit`/`Controls`/`Glyphs` (design system), `HomeScreen`/`Dock`/`MediaPanel`/`RadioPanel` (home), `Drawer`, `SettingsScreen`/`SettingsSections`, `MusicScreen`/`BtMusicScreen`/`FilesScreen`/`PlayerUi` e le altre schermate.
+- `media/` player, MediaSession e listener · `radio/` radio FM nativa · `audio/` effetti e livello · `phone/` chiamate e rubrica
+- `system/` integrazione con firmware e Android (`Reflect` è l'unico accesso alle API nascoste, `Windows` le finestre overlay) · `tools/` temperatura, RAM, batteria, GPS, luminosità
+- `embed/` finestre incorporate · `files/` operazioni sui file · `data/` DataStore e app installate
 
 **Icona e splash**: icona adattiva a quadrante (con versione monocromatica per le icone a tema) e splash di avvio con dissolvenza, trattenuto al massimo 1,5 s finché la lista app è pronta.
 

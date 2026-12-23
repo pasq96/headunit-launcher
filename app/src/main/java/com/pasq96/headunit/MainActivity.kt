@@ -25,7 +25,7 @@ import com.pasq96.headunit.data.SOURCE_RADIO
 import com.pasq96.headunit.embed.Embedder
 import com.pasq96.headunit.tools.CarTools
 import com.pasq96.headunit.ui.HomeScreen
-import com.pasq96.headunit.ui.LauncherHub
+import com.pasq96.headunit.LauncherHub
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine

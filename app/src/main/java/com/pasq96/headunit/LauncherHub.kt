@@ -1,5 +1,8 @@
-package com.pasq96.headunit.ui
+package com.pasq96.headunit
 
+import com.pasq96.headunit.ui.Button
+import com.pasq96.headunit.ui.NativeApp
+import com.pasq96.headunit.system.activityIntent
 import com.pasq96.headunit.audio.AudioLevel
 import com.pasq96.headunit.system.PermissionGranter
 import android.app.Application
@@ -152,7 +155,8 @@ class LauncherHub(private val app: Application) {
         scope.launch { snapshotFlow { homeVisible to screenOn }.collect { kick.trySend(Unit) } }
         scope.launch(Dispatchers.IO) {
             while (isActive) {
-                if (screenOn) runCatching { trackTick() }
+                if (!screenOn) { kick.receive(); continue }   // nothing to watch with the display off
+                runCatching { trackTick() }
                 // 1 s only while something else is in front and the dock may need to step aside; otherwise 3 s
                 val p = prefs.value
                 withTimeoutOrNull(if (!homeVisible && p.dockOverlay && p.dockHideFull) 1_000L else 3_000L) { kick.receive() }
@@ -335,20 +339,14 @@ class LauncherHub(private val app: Application) {
     }
 
     /** The location prompt needs an activity: bring the launcher up and ask there. */
-    fun requestLocation() {
-        closeOverlays()
-        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.EXTRA_REQUEST_LOCATION, true))
-    }
+    fun requestLocation() = askViaActivity(MainActivity.EXTRA_REQUEST_LOCATION)
+    fun requestStorage() = askViaActivity(MainActivity.EXTRA_REQUEST_STORAGE)
+    fun requestPhone() = askViaActivity(MainActivity.EXTRA_REQUEST_PHONE)
 
-    /** Runtime storage prompt (needs an activity), then the all-files switch is offered separately in system settings. */
-    fun requestStorage() {
+    /** Permission prompts need an activity: close the overlays and bring the launcher up with the request. */
+    private fun askViaActivity(extra: String) {
         closeOverlays()
-        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.EXTRA_REQUEST_STORAGE, true))
-    }
-
-    fun requestPhone() {
-        closeOverlays()
-        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(MainActivity.EXTRA_REQUEST_PHONE, true))
+        app.startActivity(app.activityIntent<MainActivity>().putExtra(extra, true))
     }
 
     class Shield(val slot: Int, val pkg: String, val rect: Rect)
@@ -380,18 +378,6 @@ class LauncherHub(private val app: Application) {
 
     private fun setPresets(l: List<Int>) = set(K.presets, l.joinToString(","))
 
-    fun recallPreset(slot: Int) {
-        prefs.value.presets.getOrNull(slot)?.takeIf { it > 0 }?.let { radio.setFrequency(it) }
-    }
-
-    /** Long press: store the current frequency in the slot, or clear the slot when it already holds it. */
-    fun togglePreset(slot: Int) {
-        val cur = radio.state.value.freqKhz
-        val list = prefs.value.presets.toMutableList()
-        if (slot !in list.indices) return
-        if (list[slot] == cur) list[slot] = 0 else if (cur > 0) list[slot] = cur else return
-        setPresets(list)
-    }
 
     /** Stores the tuned frequency in the first free slot (no-op when already saved or the list is full). */
     fun saveCurrentPreset() {

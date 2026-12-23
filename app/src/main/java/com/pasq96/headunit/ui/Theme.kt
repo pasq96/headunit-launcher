@@ -1,5 +1,6 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.LauncherHub
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.lerp
@@ -105,7 +106,6 @@ object T {
     val value = TextSpec(20, true)
     val title = TextSpec(22, true)
     val headline = TextSpec(26, true)
-    val display = TextSpec(34, true)
 }
 
 /** Palette + language for one Compose root (activity, dock window, panels window): each root reads the same hub state. */

@@ -1,7 +1,7 @@
 package com.pasq96.headunit
 
 import android.app.Application
-import com.pasq96.headunit.ui.LauncherHub
+import com.pasq96.headunit.LauncherHub
 
 class HeadUnitApp : Application() {
     override fun onCreate() { super.onCreate(); com.pasq96.headunit.embed.Embedder.ensureFreeform(this) }

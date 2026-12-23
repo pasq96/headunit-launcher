@@ -1,9 +1,12 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.LauncherHub
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.produceState
 import android.content.Intent
 import android.view.KeyEvent as AKey
-import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
@@ -72,7 +75,13 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
     var tab by remember { mutableStateOf(PhoneTab.KEYPAD) }
     var number by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    val bt by produceState(PhoneData.hfpConnected()) { while (true) { delay(3_000); value = PhoneData.hfpConnected() } }
+    val initialBt = remember { PhoneData.hfpConnected() }
+    val owner = LocalLifecycleOwner.current
+    val bt by produceState(initialBt, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { value = withContext(Dispatchers.IO) { PhoneData.hfpConnected() }; delay(3_000) }
+        }
+    }
     var contacts by remember { mutableStateOf<List<Contact>>(emptyList()) }
     var recents by remember { mutableStateOf<List<CallEntry>>(emptyList()) }
     val ok = remember(vm.phoneTick) { PhoneData.granted(ctx) }
@@ -173,7 +182,7 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
                     Chip(str(R.string.phone_filter_all), !onlyMissed, accent, height = 40.dp) { onlyMissed = false }
                     Chip(str(R.string.phone_filter_missed), onlyMissed, accent, height = 40.dp) { onlyMissed = true }
                 }
-                val shownRecents = if (onlyMissed) recents.filter { PhoneData.isMissed(it.type) } else recents
+                val shownRecents = remember(recents, onlyMissed) { if (onlyMissed) recents.filter { PhoneData.isMissed(it.type) } else recents }
                 if (shownRecents.isEmpty()) Empty(str(R.string.phone_no_recents)) else LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
                     items(shownRecents) { e -> RecentRow(e, accent) { call(e.number) } }
                 }
@@ -196,7 +205,7 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
                 }
                 // the provider returns one row per number: group them back into one entry per contact
                 val groups = remember(contacts) { contacts.groupBy { it.id }.values.toList() }
-                val shown = groups.filter { g -> (!fav || g[0].starred) && (query.isBlank() || g[0].name.contains(query, true) || g.any { it.number.contains(query) }) }
+                val shown = remember(groups, fav, query) { groups.filter { g -> (!fav || g[0].starred) && (query.isBlank() || g[0].name.contains(query, true) || g.any { it.number.contains(query) }) } }
                 if (shown.isEmpty()) Empty(str(if (fav) R.string.phone_no_favs else R.string.phone_no_contacts), if (fav) null else str(if (syncSt.running) R.string.phone_syncing else R.string.phone_sync), startSync)
                 else LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
                     items(shown, key = { it[0].id }) { g ->
@@ -322,7 +331,7 @@ private fun PhoneOptionsPane(accent: Color) {
         }
         ToggleRow(str(R.string.phone_opt_float), o.floatWindow, accent, hint = str(R.string.phone_opt_float_hint)) { on -> PhoneSettings.update(ctx) { copy(floatWindow = on) } }
         if (o.floatWindow && !canOverlay) Banner(BannerKind.WARN, str(R.string.phone_opt_float_perm), action = {
-            Button(str(R.string.phone_opt_grant), accent, { ctx.openOutside(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) })
+            Button(str(R.string.phone_opt_grant), accent, { openOverlayAccess(ctx) })
         })
     }
 }

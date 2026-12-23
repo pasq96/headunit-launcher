@@ -49,7 +49,5 @@ object Mirroring {
 
     private val OFF = setOf("0", "false")
 
-    private fun prop(name: String): String = runCatching {
-        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java).invoke(null, name, "") as String
-    }.getOrDefault("").trim().lowercase()
+    private fun prop(name: String): String = Reflect.systemProperty(name).trim().lowercase()
 }

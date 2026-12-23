@@ -1,5 +1,6 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.LauncherHub
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -210,7 +211,8 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
             Chip("TP", r.tp, accent, height = 48.dp) {}
             Chip(str(R.string.radio_ta_overlay), r.taOverlay, accent, height = 48.dp) { vm.radio.setTaOverlay(!r.taOverlay) }
         }
-        if (tune) TunerBar(r.freqKhz, r.band, step, accent, if (stock.isNotEmpty()) stock else p.presets.filter { it > 0 }) { vm.radio.setFrequency(it) } else PositionBar(r.freqKhz, r.band, accent)
+        val marks = remember(stock, p.presets) { stock.ifEmpty { p.presets.filter { it > 0 } } }
+        if (tune) TunerBar(r.freqKhz, r.band, step, accent, marks) { vm.radio.setFrequency(it) } else PositionBar(r.freqKhz, r.band, accent)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
             RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekDown() }) { Glyph(G.SEEK_DOWN, TextHi, 44.dp) }
             if (tune) {
@@ -234,7 +236,10 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
                 }
             },
     ) {
-        val list = if (stock.isNotEmpty()) stock.mapIndexed { i, f -> i to f } else p.presets.withIndex().filter { it.index < p.presetCount && it.value > 0 }.map { it.index to it.value }
+        val list = remember(stock, p.presets, p.presetCount) {
+            if (stock.isNotEmpty()) stock.mapIndexed { i, f -> i to f }
+            else p.presets.withIndex().filter { it.index < p.presetCount && it.value > 0 }.map { it.index to it.value }
+        }
         Column(Modifier.width(drawerW).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Surface).padding(12.dp), Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 Chip(str(R.string.radio_memories), !favTab, accent, height = 40.dp) { favTab = false }
@@ -263,7 +268,7 @@ internal fun RadioScreen(vm: LauncherHub, accent: Color) {
 @Composable
 private fun Scrim(onCancel: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).pointerInput(Unit) { detectTapGestures { onCancel() } }, Alignment.Center) {
-        Column(Modifier.width(420.dp).clip(RoundedCornerShape(20.dp)).background(Surface).pointerInput(Unit) { detectTapGestures { } }.padding(16.dp), Arrangement.spacedBy(10.dp), content = content)
+        Column(Modifier.width(420.dp).clip(RoundedCornerShape(20.dp)).background(Surface).swallowTaps().padding(16.dp), Arrangement.spacedBy(10.dp), content = content)
     }
 }
 
@@ -299,7 +304,7 @@ private fun FreqKeypad(accent: Color, preferAm: Boolean, onDone: (Int) -> Unit, 
 @Composable
 private fun PtyPicker(names: List<String>, current: Int, accent: Color, onPick: (Int) -> Unit, onCancel: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).pointerInput(Unit) { detectTapGestures { onCancel() } }, Alignment.Center) {
-        Column(Modifier.width(420.dp).fillMaxHeight(0.85f).clip(RoundedCornerShape(20.dp)).background(Surface).pointerInput(Unit) { detectTapGestures { } }.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(420.dp).fillMaxHeight(0.85f).clip(RoundedCornerShape(20.dp)).background(Surface).swallowTaps().padding(16.dp), Arrangement.spacedBy(10.dp)) {
             Txt(str(R.string.radio_pty_title), 16, TextLo, bold = true)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 itemsIndexed(names) { i, n ->

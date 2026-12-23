@@ -1,5 +1,7 @@
 package com.pasq96.headunit.tools
 
+import com.pasq96.headunit.system.overlayParams
+import com.pasq96.headunit.system.Reflect
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
@@ -7,7 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.PixelFormat
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -42,8 +43,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class Stats(val cpuC: Float?, val ramFreeMb: Long, val ramTotalMb: Long, val battV: Float?)
-class Links(val wifi: Boolean, val hotspot: Boolean, val bluetooth: Boolean)
+data class Stats(val cpuC: Float?, val ramFreeMb: Long, val ramTotalMb: Long, val battV: Float?)
+data class Links(val wifi: Boolean, val hotspot: Boolean, val bluetooth: Boolean)
 
 object CarTools {
     // ---- polling flows: collected with collectAsStateWithLifecycle, so they stop when the launcher is not visible ----
@@ -158,11 +159,13 @@ object CarTools {
     fun brightness(ctx: Context): Int = runCatching { Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128)
 
     /** Value range of the panel on this firmware (framework config), the classic 1..255 when it does not say. */
-    fun brightnessRange(): IntRange {
+    fun brightnessRange(): IntRange = panelRange
+
+    private val panelRange: IntRange by lazy {
         val r = Resources.getSystem()
         fun cfg(n: String, d: Int) = r.getIdentifier(n, "integer", "android").takeIf { it != 0 }?.let { runCatching { r.getInteger(it) }.getOrNull() } ?: d
         val lo = cfg("config_screenBrightnessSettingMinimum", 1); val hi = cfg("config_screenBrightnessSettingMaximum", 255)
-        return if (hi > lo) lo..hi else 1..255
+        if (hi > lo) lo..hi else 1..255
     }
 
     fun brightnessFraction(ctx: Context): Float = brightnessRange().let { ((brightness(ctx) - it.first).toFloat() / (it.last - it.first)).coerceIn(0f, 1f) }
@@ -171,14 +174,13 @@ object CarTools {
     // Firmware backlight service (com.imotor.framework.hardware.IMHardwareManager): the only path that moves the panel on this unit,
     // the plain system setting is overridden by the policy's temporary brightness.
     private var hw: Any? = null
-    private fun hwManager(ctx: Context): Any? = hw ?: runCatching {
-        Class.forName("com.imotor.framework.hardware.IMHardwareManager").getMethod("getInstance", Context::class.java).invoke(null, ctx.applicationContext)
-    }.onFailure { Log.w("HUScreen", "IMHardwareManager: ${it.cause ?: it}") }.getOrNull().also { hw = it }
+    private fun hwManager(ctx: Context): Any? = hw ?: Reflect.instance("com.imotor.framework.hardware.IMHardwareManager", ctx)
+        .onFailure { Log.w("HUScreen", "IMHardwareManager: ${it.cause ?: it}") }.getOrNull().also { hw = it }
 
     private fun hwRange(ctx: Context): IntRange? = runCatching {
         val m = hwManager(ctx) ?: return null
-        val r = m.javaClass.getMethod("getLcdBacklightRange").invoke(m)!!
-        val lo = r.javaClass.getMethod("min").invoke(r) as Int; val hi = r.javaClass.getMethod("max").invoke(r) as Int
+        val r = Reflect.get(m, "getLcdBacklightRange")!!
+        val lo = Reflect.get(r, "min") as Int; val hi = Reflect.get(r, "max") as Int
         if (hi > lo) lo..hi else null
     }.getOrNull()
 
@@ -186,7 +188,7 @@ object CarTools {
     fun setBrightnessFraction(ctx: Context, f: Float): Boolean {
         hwRange(ctx)?.let { r ->
             val v = r.first + (f.coerceIn(0f, 1f) * (r.last - r.first)).roundToInt()
-            val ok = runCatching { val m = hwManager(ctx)!!; m.javaClass.getMethod("setLcdBacklight", Int::class.javaPrimitiveType).invoke(m, v) }
+            val ok = runCatching { val m = hwManager(ctx)!!; Reflect.method(m.javaClass, "setLcdBacklight", 1)!!.invoke(m, v) }
                 .onFailure { Log.w("HUScreen", "setLcdBacklight: ${it.cause ?: it}") }.isSuccess
             if (ok) return true
         }
@@ -236,12 +238,10 @@ object CarTools {
         cur?.let { runCatching { wm.removeView(it) } }
         overlay = null
         if (!on || !Settings.canDrawOverlays(app)) return
-        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type,
+        val lp = overlayParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
         )
         lp.alpha = MAX_PASS_ALPHA
         val v = View(app).apply { setBackgroundColor(shade) }

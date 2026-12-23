@@ -1,9 +1,9 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.LauncherHub
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -69,7 +68,7 @@ internal fun ClockScreen(vm: LauncherHub, accent: Color) {
     val full = remember(now, loc) { SimpleDateFormat("d MMMM yyyy", loc).format(now) }
     val ampm = remember(now, loc) { SimpleDateFormat("a", loc).format(now) }
 
-    Box(Modifier.fillMaxSize().background(Bg).pointerInput(Unit) { detectTapGestures { } }) {
+    Box(Modifier.fillMaxSize().background(Bg).swallowTaps()) {
         Row(Modifier.fillMaxSize().padding(horizontal = Sp.xxl, vertical = Sp.xl), Arrangement.spacedBy(Sp.xxl)) {
             BoxWithConstraints(Modifier.weight(1.15f).fillMaxHeight()) {
                 val w = minOf((maxWidth - Sp.xxl * 2) / 4.4f, (maxHeight * 0.44f) / 1.4f, MaxDigitW)

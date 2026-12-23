@@ -129,7 +129,6 @@ class MediaRepo(private val ctx: Context) {
     // ---- any session (dock card, hardware keys) ----
 
     fun playPause() = any.playPause { sendKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-    fun seekTo(ms: Long) = any.seekTo(ms)
     fun next() = any.next { sendKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
     fun previous() = any.previous { sendKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
 
@@ -151,7 +150,6 @@ class MediaRepo(private val ctx: Context) {
 
     /** Pauses the phone only if it is playing (the radio takes over). */
     fun btPause() { bt.controller?.takeIf { it.playbackState?.state == PlaybackState.STATE_PLAYING }?.transportControls?.pause() }
-    fun btStop() { bt.controller?.transportControls?.stop() }
 
     fun sendKey(code: Int) {
         val am = ctx.getSystemService(AudioManager::class.java)
@@ -182,9 +180,10 @@ class MediaRepo(private val ctx: Context) {
         private var lookedKey: String? = null
         private var artLooked = false      // [artImage] came from the online lookup, so it belongs to [lookedKey] only
         private var queue: List<QueueEntry> = emptyList()
+        private var meta: MediaMetadata? = null
 
         private val callback = object : MediaController.Callback() {
-            override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
+            override fun onMetadataChanged(metadata: MediaMetadata?) { meta = metadata; publish() }
             override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
             override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) { loadQueue(); publish() }
             override fun onSessionDestroyed() = refresh(sessions())
@@ -195,7 +194,7 @@ class MediaRepo(private val ctx: Context) {
         /** Re-reads the session: a notification cover can arrive after the metadata. */
         fun refreshArt() { if (controller != null) publish() }
 
-        fun detach() { controller?.unregisterCallback(callback); controller = null; queue = emptyList() }
+        fun detach() { controller?.unregisterCallback(callback); controller = null; queue = emptyList(); meta = null }
 
         /** The queue costs a binder call, so it is read on change only. */
         private fun loadQueue() {
@@ -212,6 +211,7 @@ class MediaRepo(private val ctx: Context) {
                 controller?.unregisterCallback(callback)
                 controller = best
                 best?.registerCallback(callback)
+                meta = best?.metadata
                 loadQueue()
             }
             publish()
@@ -251,7 +251,7 @@ class MediaRepo(private val ctx: Context) {
 
         private fun publish() {
             val c = controller
-            val md = c?.metadata
+            val md = meta
             val ps = c?.playbackState
             val raw = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
@@ -303,7 +303,7 @@ class MediaRepo(private val ctx: Context) {
                 queueId = ps?.activeQueueItemId ?: -1,
                 canSeek = ps != null && (ps.actions and PlaybackState.ACTION_SEEK_TO) != 0L,
                 // only meaningful (and only kept, so duplicate snapshots compare equal) while playing
-                stamp = if (playing) ps?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime() else 0L,
+                stamp = if (playing) ps.lastPositionUpdateTime.takeIf { it > 0 } ?: SystemClock.elapsedRealtime() else 0L,
             )
         }
     }

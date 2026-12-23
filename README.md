@@ -9,7 +9,7 @@ drawer app e utility "Car Tools". Niente Google Play Services, niente polling qu
 ## Installazione
 
 L'APK si scarica dall'ultima build (release `latest`) o dagli artifact di GitHub Actions.
-Senza i secret `KEYSTORE_*` la CI firma con una keystore di test generata a ogni run: per aggiornare in place servono gli stessi secret.
+La CI firma con la chiave privata salvata nei secret del repository (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) e senza si ferma. Un fork deve impostare i propri; in locale, senza le variabili `KEYSTORE_*`, la release usa la chiave di debug del PC. Cambiando chiave l'app va disinstallata e reinstallata.
 
 ```sh
 adb install -r headunit-launcher-*.apk

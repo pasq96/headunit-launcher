@@ -39,14 +39,10 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          # No key, no APK: a different signature could not update the installed app.
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::signing secrets missing (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)"; exit 1; }
           mkdir -p .signing
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > .signing/release.jks
-          else
-            # No secrets: fixed debug keystore tracked in the repo, so every build upgrades the previous one in place
-            cp app/debug.keystore .signing/release.jks
-            KEYSTORE_PASSWORD=android KEY_ALIAS=headunit KEY_PASSWORD=android
-          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > .signing/release.jks
           { echo "KEYSTORE_PATH=../.signing/release.jks"; echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"; echo "KEY_ALIAS=$KEY_ALIAS"; echo "KEY_PASSWORD=$KEY_PASSWORD"; } >> "$GITHUB_ENV"
       - name: Guard rails
         run: |

@@ -243,7 +243,7 @@ internal fun ShieldTile(hub: LauncherHub, pkg: String) = HeadUnitTheme(hub) {
     val apps by hub.apps.collectAsStateWithLifecycle()
     val label = apps.firstOrNull { it.pkg == pkg }?.label ?: pkg
     Column(Modifier.fillMaxSize().clickable { Embedder.launch(ctx, pkg, null) }) {
-        Box(Modifier.fillMaxWidth().height(TitleBarH).background(Surface).padding(horizontal = Sp.l), Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(TITLE_BAR_DP.dp).background(Surface).padding(horizontal = Sp.l), Alignment.CenterStart) {
             Txt(label, T.bodyStrong)
         }
     }
@@ -256,4 +256,5 @@ private val HandleBarH = 56.dp
 
 private val PanelIcon = 96.dp
 
-private val TitleBarH = 36.dp
+/** Height of the system caption bar of a freeform window. */
+internal const val TITLE_BAR_DP = 36

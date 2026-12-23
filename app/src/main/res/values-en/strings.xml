@@ -176,7 +176,7 @@
     <string name="show_bt">Bluetooth icon</string>
     <string name="dock_overlay_hint">Above apps, needs freeform</string>
     <string name="previews_hint">Uses internal ADB</string>
-    <string name="embed_windows_hint">Freeform, experimental</string>
+    <string name="embed_windows_hint">Needs freeform (Permissions)</string>
     <string name="drawer_fill_hint">Automatic grid</string>
     <string name="swap_panels_hint">Player on the left</string>
     <string name="led_invert_hint">LEDs on = day</string>
@@ -449,4 +449,6 @@
     <string name="veh_on">on</string>
     <string name="veh_off">off</string>
     <string name="veh_unknown">n/a</string>
+    <string name="nav_touch">Interactive navigator</string>
+    <string name="nav_touch_hint">Use the map right in its panel; the bar on top opens it full screen</string>
 </resources>

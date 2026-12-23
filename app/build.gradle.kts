@@ -26,6 +26,8 @@ android {
         targetSdk = 33
         // No native code of our own: filter keeps any transitive .so to the two ABIs these SoCs ship (32/64-bit userland).
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        // the screenshot workflow runs on an x86_64 emulator; never set for a real build
+        System.getenv("EMULATOR_ABI")?.let { ndk.abiFilters += it }
         versionCode = System.getenv("VERSION_CODE")?.toInt() ?: 1
         versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
     }

@@ -176,7 +176,7 @@
     <string name="show_bt">Icona Bluetooth</string>
     <string name="dock_overlay_hint">Sopra le app, richiede freeform</string>
     <string name="previews_hint">Usa ADB interno</string>
-    <string name="embed_windows_hint">Freeform, sperimentale</string>
+    <string name="embed_windows_hint">Serve il freeform (Permessi)</string>
     <string name="drawer_fill_hint">Griglia automatica</string>
     <string name="swap_panels_hint">Player a sinistra</string>
     <string name="led_invert_hint">LED accesi = giorno</string>
@@ -449,4 +449,6 @@
     <string name="veh_on">attivo</string>
     <string name="veh_off">inattivo</string>
     <string name="veh_unknown">n/d</string>
+    <string name="nav_touch">Navigatore interattivo</string>
+    <string name="nav_touch_hint">La mappa nel riquadro si usa con il dito; la barra in alto la apre a tutto schermo</string>
 </resources>

@@ -145,7 +145,8 @@ class OverlayService : Service() {
             val cur = fgPkg
             // any app that took the screen over from the launcher hides the dock, plus the listed ones even when the launcher is still visible
             val fullscreen = !hub.homeVisible && cur != null && cur != packageName
-            hide = (fullscreen || cur in p.dockHideApps || cur in Mirroring.PACKAGES) && System.currentTimeMillis() > peekUntil
+            val inPanel = hub.homeVisible && p.embedWindows && cur == p.navPkg
+            hide = (fullscreen || (cur in p.dockHideApps && !inPanel) || cur in Mirroring.PACKAGES) && System.currentTimeMillis() > peekUntil
         }
         if (hide != dockHidden) { Log.i("HUDock", "fg=$fgPkg hide=$hide"); dockHidden = hide; updateDock(p) }
     }

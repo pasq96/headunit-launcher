@@ -54,7 +54,8 @@ data class Prefs(
     val drawerIconDp: Int = 64,
     val drawerLabels: Boolean = true,
     val previews: Boolean = true,           // still previews of the nav / player apps in their panels
-    val embedWindows: Boolean = false,      // experimental: place the apps as freeform windows inside the panels
+    val embedWindows: Boolean = true,       // place the apps as freeform windows inside the panels (needs freeform support)
+    val navTouch: Boolean = true,           // the navigator in its panel takes touches; off = a still preview, tap = full screen
     val drawerFill: Boolean = true,         // auto grid sized so every app fits on screen (vertical, auto columns only)
     val drawerDev: Boolean = true,          // developer-options shortcut as first drawer cell
     val theme: ThemeMode = ThemeMode.DARK,
@@ -121,6 +122,7 @@ object K {
     val drawerFill = booleanPreferencesKey("drawer_fill")
     val previews = booleanPreferencesKey("previews")
     val embedWindows = booleanPreferencesKey("embed_windows")
+    val navTouch = booleanPreferencesKey("nav_touch")
     val drawerDev = booleanPreferencesKey("drawer_dev")
     val theme = stringPreferencesKey("theme")
     val lang = stringPreferencesKey("lang")
@@ -182,7 +184,8 @@ class SettingsStore(private val ctx: Context) {
         drawerLabels = p[K.drawerLabels] ?: true,
         drawerFill = p[K.drawerFill] ?: true,
         previews = p[K.previews] ?: true,
-        embedWindows = p[K.embedWindows] ?: false,
+        embedWindows = p[K.embedWindows] ?: true,
+        navTouch = p[K.navTouch] ?: true,
         drawerDev = p[K.drawerDev] ?: true,
         theme = p[K.theme].toEnum(ThemeMode.DARK),
         lang = p[K.lang].toEnum(Lang.IT),

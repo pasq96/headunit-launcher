@@ -139,7 +139,7 @@ private data class AppsS(val nav: String?, val media: String?, val mode: MediaMo
 private data class RadioS(val presets: Int, val swc: Boolean, val fm: Int, val am: Int)
 
 private data class DockS(
-    val overlay: Boolean, val hideFull: Boolean, val media: Boolean, val hideApps: Int, val previews: Boolean, val embed: Boolean,
+    val overlay: Boolean, val hideFull: Boolean, val media: Boolean, val hideApps: Int, val previews: Boolean, val embed: Boolean, val navTouch: Boolean,
     val h24: Boolean, val date: Boolean, val wifi: Boolean, val bt: Boolean,
 )
 
@@ -280,7 +280,7 @@ internal fun RadioSection(vm: LauncherHub, accent: Color) {
 
 @Composable
 internal fun DockSection(vm: LauncherHub, accent: Color) {
-    val s = vm.slice { DockS(it.dockOverlay, it.dockHideFull, it.dockMedia, it.dockHideApps.size, it.previews, it.embedWindows, it.clock24h, it.showDate, it.showWifi, it.showBt) }
+    val s = vm.slice { DockS(it.dockOverlay, it.dockHideFull, it.dockMedia, it.dockHideApps.size, it.previews, it.embedWindows, it.navTouch, it.clock24h, it.showDate, it.showWifi, it.showBt) }
     Section(str(R.string.sec_dock), accent, G.DOCK) {
         ToggleRow(str(R.string.dock_overlay), s.overlay, accent, hint = str(R.string.dock_overlay_hint)) { vm.set(K.dockOverlay, it) }
         ToggleRow(str(R.string.dock_hide_full), s.hideFull, accent, hint = str(R.string.dock_hide_full_hint)) { vm.set(K.dockHideFull, it) }
@@ -288,6 +288,7 @@ internal fun DockSection(vm: LauncherHub, accent: Color) {
         ToggleRow(str(R.string.dock_media), s.media, accent, hint = str(R.string.dock_media_hint)) { vm.set(K.dockMedia, it) }
         ToggleRow(str(R.string.previews), s.previews, accent, hint = str(R.string.previews_hint)) { vm.set(K.previews, it) }
         ToggleRow(str(R.string.embed_windows), s.embed, accent, hint = str(R.string.embed_windows_hint)) { vm.set(K.embedWindows, it) }
+        if (s.embed) ToggleRow(str(R.string.nav_touch), s.navTouch, accent, hint = str(R.string.nav_touch_hint)) { vm.set(K.navTouch, it) }
         ToggleRow(str(R.string.clock_24h), s.h24, accent) { vm.set(K.clock24, it) }
         ToggleRow(str(R.string.show_date), s.date, accent) { vm.set(K.date, it) }
         ToggleRow(str(R.string.show_wifi), s.wifi, accent) { vm.set(K.wifi, it) }

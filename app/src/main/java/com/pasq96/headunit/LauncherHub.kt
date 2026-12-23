@@ -1,5 +1,6 @@
 package com.pasq96.headunit
 
+import com.pasq96.headunit.ui.TITLE_BAR_DP
 import com.pasq96.headunit.ui.Button
 import com.pasq96.headunit.ui.NativeApp
 import com.pasq96.headunit.system.activityIntent
@@ -249,7 +250,7 @@ class LauncherHub(private val app: Application) {
     /** One pass of the shared poller: refresh the usage tracker if anyone needs it, then maybe capture a still. */
     private fun trackTick() {
         val p = prefs.value
-        val pkgs = listOfNotNull(p.navPkg, p.mediaPkg.takeIf { p.mediaMode == MediaMode.EMBED })
+        val pkgs = listOfNotNull(p.navPkg.takeUnless { navLive(p) }, p.mediaPkg.takeIf { p.mediaMode == MediaMode.EMBED })
         for (pkg in pkgs) if (previewLoaded.add(pkg)) Previews.load(app, pkg)?.let { b -> previews.update { it + (pkg to b.asImageBitmap()) } }
         val still = p.previews && pkgs.isNotEmpty()
         if (!(p.dockOverlay && p.dockHideFull) && !(p.embedWindows && pkgs.isNotEmpty()) && !still) return
@@ -351,12 +352,17 @@ class LauncherHub(private val app: Application) {
 
     class Shield(val slot: Int, val pkg: String, val rect: Rect)
 
+    /** The navigator is meant to be used where it is: a live window in its panel, not a preview. */
+    private fun navLive(p: Prefs) = p.embedWindows && p.navTouch && p.panels != Panels.MEDIA && Embedder.freeformEnabled(app)
+
     /** Panels whose hosted app window must be covered by a touch shield (the panel is a preview: a tap opens the app full screen). */
     fun shields(): List<Shield> {
         val p = prefs.value
         if (!p.embedWindows || !Embedder.freeformEnabled(app) || !homeVisible || hasOverlay()) return emptyList()
         return buildList {
-            if (p.panels != Panels.MEDIA) p.navPkg?.let { pkg -> navRect?.let { add(Shield(0, pkg, it)) } }
+            // a live navigator only has its system title bar covered (no dragging or closing the window; a tap there goes full screen)
+            val bar = (TITLE_BAR_DP * app.resources.displayMetrics.density).toInt()
+            if (p.panels != Panels.MEDIA) p.navPkg?.let { pkg -> navRect?.let { add(Shield(0, pkg, if (navLive(p)) Rect(it.left, it.top, it.right, it.top + bar) else it)) } }
             if (p.panels != Panels.NAV && p.mediaMode == MediaMode.EMBED) p.mediaPkg?.let { pkg -> mediaRect?.let { add(Shield(1, pkg, it)) } }
         }
     }

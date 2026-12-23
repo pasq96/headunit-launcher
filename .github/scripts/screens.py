@@ -86,7 +86,7 @@ def settings_page(*label):
 adb("root")
 time.sleep(5)
 boot()
-sh("wm size 1024x600; wm density 160")
+sh("wm density 160")   # the display itself is 1024x600 (emulator -skin)
 sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
 sh("settings put system accelerometer_rotation 0; settings put system user_rotation 0")
 adb("install", "-r", "-g", APK, check=True)
@@ -103,7 +103,7 @@ if tap("Tocca per scegliere un'app", "Tap to choose an app", "Navigatore", "Navi
     back()
 if tap("Applicazioni", "Applications", "Apps"):
     shot("03-drawer", 3)
-    for i, labels in enumerate((("Musica", "Music"), ("File", "Files"), ("Equalizzatore", "Equalizer"), ("Telefono", "Phone"), ("Bluetooth", "Musica BT", "BT music", "Bluetooth music"), ("Car Tools", "Strumenti auto", "Car tools"))):
+    for i, labels in enumerate((("Musica", "Music"), ("File", "Files"), ("Equalizzatore", "Equalizer"), ("Telefono", "Phone"), ("Musica Bluetooth", "Bluetooth music"), ("Car Tools", "Strumenti auto", "Car tools"))):
         if tap(*labels):
             shot(f"04-screen-{i}-{labels[-1].replace(' ', '-').lower()}", 3)
             back()
@@ -162,7 +162,7 @@ time.sleep(10)
 boot()
 adb("root")
 time.sleep(5)
-sh("wm size 1024x600; wm density 160")
+sh("wm density 160")
 home()
 shot("11-navigator-in-panel", 20)
 sh("input swipe 300 300 180 260 300")   # drag the map: must move the hosted app, not open it full screen
@@ -173,7 +173,7 @@ home()
 shot("14-home-again", 8)
 
 with open(f"{OUT}/windows.txt", "w") as f:
-    f.write(sh("dumpsys activity activities | grep -E 'mWindowingMode|windowingMode|ResumedActivity|bounds=' | head -60"))
+    f.write(sh("wm size; wm density") + sh("dumpsys activity activities | grep -E 'mWindowingMode|windowingMode|ResumedActivity|bounds=' | head -60"))
 crash = sh("logcat -d -b crash")
 log = sh("logcat -d | grep -E 'HU[A-Za-z]+|AndroidRuntime' | tail -300")
 open(f"{OUT}/crash.txt", "w").write(crash)

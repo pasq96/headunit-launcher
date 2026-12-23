@@ -192,7 +192,8 @@ internal fun FilesScreen(vm: LauncherHub, accent: Color) {
     }) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
-                Txt(title, 15, TextLo, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                if (cur != null) Txt(title, 15, TextLo, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                else Box(Modifier.padding(top = Sp.m))
                 if (cur != null) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     if (selecting) {
                         Chip(str(R.string.files_selected, picked.size), true, accent, icon = G.CHECK) { selecting = false; selected = emptySet() }

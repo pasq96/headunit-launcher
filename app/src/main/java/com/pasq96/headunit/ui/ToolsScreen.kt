@@ -1,5 +1,6 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.foundation.layout.ColumnScope
 import com.pasq96.headunit.LauncherHub
 import android.Manifest
 import android.content.pm.PackageManager
@@ -19,9 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +57,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 private const val HISTORY = 90
-private val SparkH = 54.dp
 private val BarH = 10.dp
 
 /** Process-list poll period: above the 4s snapshot cache in SysTop, so every tick is a fresh read but never a burst. */
@@ -98,23 +96,24 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
         Column(Modifier.fillMaxSize().padding(Sp.xl), Arrangement.spacedBy(Sp.l)) {
             ScreenHeader(str(R.string.tools_title), G.GAUGE, close)
             Row(Modifier.fillMaxSize(), Arrangement.spacedBy(Sp.l)) {
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Sp.m)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(Sp.m)) {
                     val v = st?.battV
-                    Metric(str(R.string.stat_battery), v?.let { "%.1f V".format(it) } ?: str(R.string.stat_na), G.POWER, battery.v, accent, lo = null)
-                    if (gps) Metric(str(R.string.stat_gps_speed), speed?.let { "${it.roundToInt()} km/h" } ?: str(R.string.stat_no_fix), G.NAV, spd.v, accent, lo = 0f)
-                    else Card { Chip(str(R.string.gps_enable), false, accent, icon = G.NAV) { vm.requestLocation() } }
-                    ScreenCard(vm, accent)
+                    val tall = Modifier.weight(1f)
+                    Metric(str(R.string.stat_battery), v?.let { "%.1f V".format(it) } ?: str(R.string.stat_na), G.POWER, battery.v, accent, lo = null, modifier = tall)
+                    if (gps) Metric(str(R.string.stat_gps_speed), speed?.let { "${it.roundToInt()} km/h" } ?: str(R.string.stat_no_fix), G.NAV, spd.v, accent, lo = 0f, modifier = tall)
+                    else Card(tall) { Chip(str(R.string.gps_enable), false, accent, icon = G.NAV) { vm.requestLocation() } }
+                    ScreenCard(vm, accent, tall)
                 }
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Sp.m)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(Sp.m)) {
                     val t = st?.cpuC
-                    Metric(str(R.string.stat_cpu_temp), t?.let { "${it.roundToInt()} °C" } ?: str(R.string.stat_na), G.GAUGE, temp.v, accent, if (t != null && t >= p.tempWarnC) Warn else TextHi)
-                    Metric(str(R.string.tools_cpu_load), top?.load?.let { "${it.roundToInt()} %" } ?: str(R.string.stat_na), G.DATA, load.v, accent, lo = 0f, hi = 100f)
+                    val tall = Modifier.weight(1f)
+                    Metric(str(R.string.stat_cpu_temp), t?.let { "${it.roundToInt()} °C" } ?: str(R.string.stat_na), G.GAUGE, temp.v, accent, if (t != null && t >= p.tempWarnC) Warn else TextHi, modifier = tall)
+                    Metric(str(R.string.tools_cpu_load), top?.load?.let { "${it.roundToInt()} %" } ?: str(R.string.stat_na), G.DATA, load.v, accent, lo = 0f, hi = 100f, modifier = tall)
                     val total = st?.ramTotalMb ?: 0L; val used = total - (st?.ramFreeMb ?: 0L)
-                    Metric(str(R.string.tools_ram), if (total > 0) "$used / $total MB" else "…", G.DATA, ram.v, accent, lo = 0f, hi = total.toFloat().takeIf { it > 0 }, bar = if (total > 0) used.toFloat() / total else null)
-                    Storage(accent)
-                    Uptime(st)
+                    Metric(str(R.string.tools_ram), if (total > 0) "$used / $total MB" else "…", G.DATA, ram.v, accent, lo = 0f, hi = total.toFloat().takeIf { it > 0 }, bar = if (total > 0) used.toFloat() / total else null, modifier = tall)
                 }
-                Card(Modifier.weight(1.15f).fillMaxHeight()) {
+                Column(Modifier.weight(1.15f).fillMaxHeight(), Arrangement.spacedBy(Sp.m)) {
+                Card(Modifier.weight(1f)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Labeled(str(R.string.tools_processes), G.DATA, TextLo)
                         top?.tasks?.let { Txt(str(R.string.tools_tasks, it), T.caption, TextLo) }
@@ -135,27 +134,30 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
                         }
                     }
                 }
+                Storage(accent)
+                Uptime(st)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+private fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
     Column(modifier.fillMaxWidth().card().padding(Sp.l)) { content() }
 
 /** Title + big value + optional fill bar + sparkline. */
 @Composable
 private fun Metric(
     title: String, value: String, icon: G, data: List<Float>, accent: Color, valueColor: Color = TextHi,
-    lo: Float? = null, hi: Float? = null, bar: Float? = null,
-) = Card {
+    lo: Float? = null, hi: Float? = null, bar: Float? = null, modifier: Modifier = Modifier,
+) = Card(modifier) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Labeled(title, icon, TextLo)
         Txt(value, T.headline, valueColor)
     }
     if (bar != null) Bar(bar, accent, Modifier.padding(top = Sp.s))
-    Spark(data, accent, Modifier.fillMaxWidth().padding(top = Sp.s).height(SparkH), lo, hi)
+    Spark(data, accent, Modifier.fillMaxWidth().padding(top = Sp.s).weight(1f), lo, hi)
 }
 
 @Composable
@@ -212,14 +214,14 @@ private fun Uptime(st: Any?) {
 
 /** Brightness as a share of the panel's own range; applied while dragging (throttled) and checked after writing. */
 @Composable
-private fun ScreenCard(vm: LauncherHub, accent: Color) {
+private fun ScreenCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
     val ctx = LocalContext.current
     val canWrite = remember { CarTools.canWriteSettings(ctx) }   // granting it leaves this screen, so it is read again
     var level by remember { mutableFloatStateOf(CarTools.brightnessFraction(ctx)) }
     var applied by remember { mutableFloatStateOf(level) }
     var failed by remember { mutableStateOf(false) }
     val commit = { f: Float -> applied = f; vm.brightOverride = f.coerceAtLeast(0.03f); failed = !CarTools.setBrightnessFraction(ctx, f) }
-    Card {
+    Card(modifier) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Labeled(str(R.string.sec_screen), G.SUN, TextLo)
             if (canWrite) Txt("${(level * 100).roundToInt()} %", T.value)

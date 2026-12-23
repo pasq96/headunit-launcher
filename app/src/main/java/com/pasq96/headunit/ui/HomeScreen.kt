@@ -37,7 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -102,7 +102,7 @@ private fun Split(vm: LauncherHub, p: Prefs, accent: Color, modifier: Modifier) 
     val embedMedia = p.mediaMode == MediaMode.EMBED && p.mediaPkg != null
 
     fun screenRect(c: LayoutCoordinates): Rect {
-        val b = c.boundsInWindow(); val loc = IntArray(2); view.getLocationOnScreen(loc)
+        val b = c.boundsInRoot(); val loc = IntArray(2); view.getLocationOnScreen(loc)
         return Rect(b.left.roundToInt() + loc[0], b.top.roundToInt() + loc[1], b.right.roundToInt() + loc[0], b.bottom.roundToInt() + loc[1])
     }
 
@@ -257,4 +257,4 @@ private val HandleBarH = 56.dp
 private val PanelIcon = 96.dp
 
 /** Height of the system caption bar of a freeform window. */
-internal const val TITLE_BAR_DP = 36
+internal const val TITLE_BAR_DP = 42

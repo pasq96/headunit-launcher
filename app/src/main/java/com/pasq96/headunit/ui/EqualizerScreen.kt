@@ -79,16 +79,17 @@ internal fun EqualizerScreen(vm: LauncherHub, accent: Color) {
     }
     val fxErr by fx.error.collectAsStateWithLifecycle()
     NativeFrame(vm, str(R.string.app_eq)) {
-        fxErr?.let { Txt(it, 13, Warn, maxLines = 2) }
         val i = init
+        if (i?.info != null) fxErr?.let { Txt(it, 13, Warn, maxLines = 2) }
         if (i == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Txt("…", 24, TextLo) }
+        else if (i.info == null) EmptyState(G.EQ, str(R.string.eq_unavailable), action = fxErr?.let { e -> { Txt(e, T.caption, TextLo, maxLines = 2) } })
         else EqBody(fx, i, accent, ctx, scope)
     }
 }
 
 @Composable
 private fun EqBody(fx: AudioFx, i: EqInit, accent: Color, ctx: Context, scope: CoroutineScope) {
-    val info = i.info
+    val info = i.info ?: return
     var tab by remember { mutableIntStateOf(0) }
     var style by remember { mutableIntStateOf(i.style) }
     val vals = remember { mutableStateListOf<Int>().also { l -> l.addAll(i.vals.toList()) } }
@@ -130,9 +131,7 @@ private fun EqBody(fx: AudioFx, i: EqInit, accent: Color, ctx: Context, scope: C
         Chip(str(R.string.eq_loudness), loud, accent) { loud = !loud; fx.setLoudness(loud) }
         if (i.subOk) Chip(str(R.string.eq_sub), sub, accent) { sub = !sub; fx.setSub(sub) }
     }
-    if (info == null) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { Txt(str(R.string.eq_unavailable), 18, TextLo, align = TextAlign.Center) }
-    } else if (tab == 0) {
+    if (tab == 0) {
         // genre selector: one button, the list opens over the sliders (a scrolling chip row measures to zero width here)
         Box(Modifier.fillMaxWidth().padding(top = 12.dp).zIndex(1f)) {
             val styleIdx = info.styles.indexOf(style)

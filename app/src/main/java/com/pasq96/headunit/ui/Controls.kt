@@ -159,7 +159,7 @@ private val StepValueW = 76.dp
 
 @Composable
 fun StepRow(label: String, value: String, accent: Color, onMinus: () -> Unit, onPlus: () -> Unit, icon: G? = null) =
-    Row(Modifier.fillMaxWidth().height(Sp.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = Sp.xs).height(Sp.touch), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Labeled(label, icon, TextHi, modifier = Modifier.weight(1f).padding(end = Sp.m))
         StepBtn("−", onMinus)
         Txt(value, T.bodyStrong, accent, Modifier.width(StepValueW), align = TextAlign.Center)

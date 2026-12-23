@@ -88,6 +88,8 @@ internal fun DockHandle(vertical: Boolean, inward: Int, onReveal: () -> Unit) {
 internal fun dockSize(p: Prefs): Modifier =
     if (p.dock != DockPos.BOTTOM) Modifier.width(p.dockDp.dp).fillMaxHeight() else Modifier.height(p.dockDp.dp).fillMaxWidth()
 
+private val DOCK_SHORTCUTS = listOf(NativeApp.PHONE, NativeApp.MUSIC, NativeApp.BT)
+
 @Composable
 internal fun Dock(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color) {
     val vertical = p.dock != DockPos.BOTTOM
@@ -119,7 +121,11 @@ internal fun Dock(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color)
         }
     } else {
         Row(mod.padding(horizontal = Sp.m), Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Sp.s), verticalAlignment = Alignment.CenterVertically) { items(pinned, key = { it.pkg }) { icon(it) } }
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Sp.s), verticalAlignment = Alignment.CenterVertically) {
+                // nothing pinned yet: the screens used while driving are one tap away instead of a dead strip
+                if (p.pinned.isEmpty()) items(DOCK_SHORTCUTS) { a -> GlyphButton(a.glyph, TextHi, { vm.screen = a }, desc = str(a.label)) }
+                else items(pinned, key = { it.pkg }) { icon(it) }
+            }
             if (p.dockMedia) DockMedia(vm, p, accent, vertical = false)
             buttons()
             ClockBlock(p, vertical = false, vm, accent)

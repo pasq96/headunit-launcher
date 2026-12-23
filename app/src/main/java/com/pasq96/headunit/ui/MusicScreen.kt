@@ -96,6 +96,7 @@ internal fun MusicScreen(vm: LauncherHub, accent: Color) {
     }
     NativeFrame(vm, str(R.string.app_music), actions = {
         if (t != null) GlyphButton(G.HEART, if (t.uri.toString() in favs) accent else TextLo, { mp.toggleFavourite(t) })
+        Chip(str(R.string.music_autoplay), auto, accent) { mp.setAutoplay(!auto) }
         GlyphButton(G.EQ, accent, { vm.screen = NativeApp.EQ })
     }) {
         Row(Modifier.fillMaxSize().padding(top = 10.dp), Arrangement.spacedBy(24.dp)) {
@@ -120,13 +121,9 @@ internal fun MusicScreen(vm: LauncherHub, accent: Color) {
                     Box(Modifier.weight(1f))
                     GlyphButton(G.REFRESH, TextHi, { scanned = null }, size = 44.dp, glyph = 26.dp)
                 }
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    if (vols.size > 1) {
-                        Chip(str(R.string.music_src_all), srcDir == null, accent, 36.dp) { srcDir = null; folder = null }
-                        vols.forEach { v -> Chip(v.kind.name, srcDir == v.dir.path, accent, 36.dp) { srcDir = v.dir.path; folder = null } }
-                    }
-                    Box(Modifier.weight(1f))
-                    Chip(str(R.string.music_autoplay), auto, accent, 36.dp) { mp.setAutoplay(!auto) }
+                if (vols.size > 1) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Chip(str(R.string.music_src_all), srcDir == null, accent, 36.dp) { srcDir = null; folder = null }
+                    vols.forEach { v -> Chip(v.kind.name, srcDir == v.dir.path, accent, 36.dp) { srcDir = v.dir.path; folder = null } }
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     if (tab == 3 && folder != null) {

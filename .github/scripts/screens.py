@@ -126,13 +126,16 @@ settings_tour("05-settings-dark")
 # radio tile in the media panel, then full radio
 if tap("Impostazioni", "Settings"):
     tap("Media")
-    tap("Radio")
+    tap("Radio FM")
     tap("Chiudi", "Close")
 home()
 shot("06-home-radio", 4)
 if tap("FM"):
     shot("07-radio-full", 3)
     back()
+sh("input tap 968 508")   # the dock clock opens the full-screen clock
+shot("07b-clock", 3)
+back()
 # light theme
 if tap("Impostazioni", "Settings"):
     tap("Aspetto", "Look", "Appearance")
@@ -167,6 +170,8 @@ home()
 shot("11-navigator-in-panel", 20)
 sh("input swipe 300 300 180 260 300")   # drag the map: must move the hosted app, not open it full screen
 shot("12-navigator-after-drag", 5)
+sh("input swipe 320 420 320 150 400")   # the hosted app must scroll inside its panel
+shot("12b-navigator-after-scroll", 4)
 sh("input tap 850 300")                 # touch our own panel: the hosted window has to stay on top of the launcher
 shot("13-after-touching-launcher", 5)
 home()

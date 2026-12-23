@@ -1,5 +1,6 @@
 package com.pasq96.headunit.phone
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -65,6 +66,8 @@ import kotlinx.coroutines.delay
 
 private val Green = Color(0xFF2E9E4F)
 private val Red = Color(0xFFD93025)
+/** Height the caller block needs at full size. */
+private val CallerH = 440.dp
 
 /** Native call screen: the live call large, a second call as a side card, and the controls below. */
 @Composable
@@ -77,12 +80,15 @@ fun InCallContent(accent: Color) {
     Column(Modifier.fillMaxSize().background(Bg).background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.16f), Bg))).padding(28.dp), Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(24.dp)) {
             if (pad && primary.active) DtmfPad(primary.id, accent, Modifier.weight(1f).fillMaxHeight())
-            else Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.Center, Alignment.CenterHorizontally) {
-                CallAvatar(primary, accent)
-                Txt(primary.name.ifEmpty { primary.number.ifEmpty { str(R.string.call_unknown) } }, 52, TextHi, bold = true, modifier = Modifier.padding(top = 22.dp), align = TextAlign.Center, maxLines = 2)
-                if (primary.name.isNotEmpty() && primary.number.isNotEmpty()) Txt(primary.number, 26, TextLo, align = TextAlign.Center)
-                Txt(statusText(primary, others.any { it.active || it.holding }), 24, accent, bold = true, modifier = Modifier.padding(top = 8.dp), align = TextAlign.Center)
-                Elapsed(primary, TextHi)
+            else BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                val k = (maxHeight / CallerH).coerceIn(0.6f, 1f)
+                Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                    CallAvatar(primary, accent, k)
+                    Txt(primary.name.ifEmpty { primary.number.ifEmpty { str(R.string.call_unknown) } }, (48 * k).toInt(), TextHi, bold = true, modifier = Modifier.padding(top = 16.dp * k), align = TextAlign.Center)
+                    if (primary.name.isNotEmpty() && primary.number.isNotEmpty()) Txt(primary.number, (26 * k).toInt(), TextLo, align = TextAlign.Center)
+                    Txt(statusText(primary, others.any { it.active || it.holding }), (24 * k).toInt(), accent, bold = true, modifier = Modifier.padding(top = 6.dp * k), align = TextAlign.Center)
+                    Elapsed(primary, TextHi, k)
+                }
             }
             if (others.isNotEmpty()) Column(Modifier.width(340.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
                 others.forEach { SideCall(it, accent) }
@@ -117,12 +123,12 @@ private fun statusText(c: CallInfo, waiting: Boolean): String = str(
 
 /** Elapsed time of a connected call, ticking once a second. */
 @Composable
-private fun Elapsed(c: CallInfo, color: Color) {
+private fun Elapsed(c: CallInfo, color: Color, k: Float) {
     if (c.connectMs <= 0L || !(c.active || c.holding)) return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(c.connectMs) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
     val s = ((now - c.connectMs) / 1_000).coerceAtLeast(0)
-    Txt(if (s >= 3_600) "%d:%02d:%02d".format(s / 3_600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60), 44, color, bold = true, modifier = Modifier.padding(top = 6.dp), align = TextAlign.Center)
+    Txt(if (s >= 3_600) "%d:%02d:%02d".format(s / 3_600, s / 60 % 60, s % 60) else "%02d:%02d".format(s / 60, s % 60), (44 * k).toInt(), color, bold = true, modifier = Modifier.padding(top = 4.dp), align = TextAlign.Center)
 }
 
 /** Card for a call that is not the main one: answer / decline when ringing, resume / end when held. */
@@ -175,19 +181,19 @@ private fun CallButton(label: String, modifier: Modifier, bg: Color, fg: Color, 
 
 /** Contact photo (by number) or the initial; a pulsing ring while the call is ringing. */
 @Composable
-private fun CallAvatar(c: CallInfo, accent: Color) {
+private fun CallAvatar(c: CallInfo, accent: Color, k: Float) {
     val photo = rememberContactPhoto(c.number)
-    Box(Modifier.size(210.dp), Alignment.Center) {
+    Box(Modifier.size(210.dp * k), Alignment.Center) {
         if (c.ringing) {
-            val k by rememberInfiniteTransition(label = "ring").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "k")
-            Box(Modifier.size(170.dp).graphicsLayer { scaleX = 1f + k * 0.3f; scaleY = 1f + k * 0.3f; alpha = (1f - k) * 0.6f }.border(4.dp, accent, CircleShape))
+            val pulse by rememberInfiniteTransition(label = "ring").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "k")
+            Box(Modifier.size(170.dp * k).graphicsLayer { scaleX = 1f + pulse * 0.3f; scaleY = 1f + pulse * 0.3f; alpha = (1f - pulse) * 0.6f }.border(4.dp, accent, CircleShape))
         }
-        Box(Modifier.size(170.dp).clip(CircleShape).background(Surface2).border(3.dp, accent, CircleShape), Alignment.Center) {
+        Box(Modifier.size(170.dp * k).clip(CircleShape).background(Surface2).border(3.dp, accent, CircleShape), Alignment.Center) {
             val img = photo
             if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else {
                 val initial = c.name.take(1).uppercase()
-                if (initial.isEmpty()) Glyph(G.PERSON, TextLo, 88.dp) else Txt(initial, 80, accent, bold = true)
+                if (initial.isEmpty()) Glyph(G.PERSON, TextLo, 88.dp * k) else Txt(initial, (80 * k).toInt(), accent, bold = true)
             }
         }
     }

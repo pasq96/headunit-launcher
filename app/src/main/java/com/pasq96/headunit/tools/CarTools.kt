@@ -223,13 +223,16 @@ object CarTools {
     }
 
     private var overlay: View? = null
+    /** Most opaque window that still lets touches through to other apps (Android 12+). */
+    private const val MAX_PASS_ALPHA = 0.8f
 
     /** Dark, untouchable overlay above everything: dims IPS panels below their hardware minimum. */
     fun setNightOverlay(ctx: Context, on: Boolean, alpha: Float = 0.55f) {
         val app = ctx.applicationContext
         val wm = app.getSystemService(WindowManager::class.java)
         val cur = overlay
-        if (on && cur != null && cur.isAttachedToWindow) { cur.setBackgroundColor(Color.argb((alpha * 255).toInt(), 0, 0, 0)); return }
+        val shade = Color.argb(((alpha / MAX_PASS_ALPHA).coerceIn(0f, 1f) * 255).toInt(), 0, 0, 0)
+        if (on && cur != null && cur.isAttachedToWindow) { cur.setBackgroundColor(shade); return }
         cur?.let { runCatching { wm.removeView(it) } }
         overlay = null
         if (!on || !Settings.canDrawOverlays(app)) return
@@ -240,7 +243,8 @@ object CarTools {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         )
-        val v = View(app).apply { setBackgroundColor(Color.argb((alpha * 255).toInt(), 0, 0, 0)) }
+        lp.alpha = MAX_PASS_ALPHA
+        val v = View(app).apply { setBackgroundColor(shade) }
         runCatching { wm.addView(v, lp) }.onSuccess { overlay = v }
     }
 

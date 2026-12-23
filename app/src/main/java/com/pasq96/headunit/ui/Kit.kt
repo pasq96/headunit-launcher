@@ -1,5 +1,9 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.graphics.lerp
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -79,7 +83,9 @@ fun Txt(
     modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Unspecified,
 ) = BasicText(
     text, modifier,
-    TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = align),
+    // tabular figures keep clocks, times and frequencies from jittering; large sizes are set a touch tighter
+    TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = align,
+        fontFeatureSettings = "tnum", letterSpacing = if (size >= T.headline.size) (-0.01f).em else TextUnit.Unspecified),
     overflow = TextOverflow.Ellipsis, maxLines = maxLines,
 )
 
@@ -257,6 +263,13 @@ private fun DrawScope.drawGlyph(g: G, c: Color) {
     }
 }
 
+/** The one card surface: rounded, filled, with a hairline edge that keeps it readable over any background. */
+@Composable
+fun Modifier.card(radius: Dp = Rad.m, fill: Color = Surface): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return this.clip(shape).background(fill).border(1.dp, Outline, shape)
+}
+
 @Composable
 fun Labeled(label: String, icon: G?, color: Color, size: Int = T.body.size, bold: Boolean = false, glyph: Dp = Ico.s, modifier: Modifier = Modifier) =
     Row(modifier, Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
@@ -330,7 +343,7 @@ fun GlyphButton(g: G, tint: Color, onClick: () -> Unit, size: Dp = Sp.touch, gly
 fun Chip(label: String, selected: Boolean, accent: Color, height: Dp = Sp.chip, icon: G? = null, onClick: () -> Unit) =
     Pressable(Modifier.height(maxOf(height, Sp.touch)), onClick, selected = selected) {
         Box(
-            Modifier.height(height).clip(RoundedCornerShape(Rad.l)).background(if (selected) accent else Surface2).padding(horizontal = Sp.l),
+            Modifier.height(height).card(Rad.l, if (selected) accent else Surface2).padding(horizontal = Sp.l),
             Alignment.Center,
         ) { Labeled(label, icon, if (selected) onAccent(accent) else TextHi, T.body.size, selected, Ico.s) }
     }
@@ -360,8 +373,8 @@ fun RainbowSwatch(selected: Boolean, custom: Color, onClick: () -> Unit) =
         }
     }
 
-private val SwitchW = 52.dp
-private val SwitchH = 28.dp
+private val SwitchW = 56.dp
+private val SwitchH = 32.dp
 private val SwitchPad = 3.dp
 
 @Composable
@@ -377,10 +390,23 @@ fun ToggleRow(label: String, checked: Boolean, accent: Color, icon: G? = null, h
             Labeled(label, icon, TextHi)
             if (hint != null) Txt(hint, T.caption, TextLo, modifier = Modifier.padding(top = Sp.xs), maxLines = 2)
         }
-        Box(
-            Modifier.size(SwitchW, SwitchH).clip(CircleShape).background(if (checked) accent else Surface2).padding(SwitchPad),
-            if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-        ) { Box(Modifier.size(SwitchH - SwitchPad * 2).clip(CircleShape).background(TextHi)) }
+        Switch(checked, accent)
+    }
+}
+
+/** Sliding switch drawn on one canvas; the knob position is read in the draw phase only. */
+@Composable
+private fun Switch(checked: Boolean, accent: Color) {
+    val t by animateFloatAsState(if (checked) 1f else 0f, tween(Mo.base), label = "switch")
+    val off = TextLo.copy(alpha = 0.45f); val edge = Outline
+    Canvas(Modifier.size(SwitchW, SwitchH)) {
+        val r = CornerRadius(size.height / 2)
+        drawRoundRect(lerp(off, accent, t), cornerRadius = r)
+        drawRoundRect(edge, cornerRadius = r, style = Stroke(1.dp.toPx()))
+        val pad = SwitchPad.toPx(); val k = size.height / 2 - pad
+        val c = Offset(pad + k + (size.width - 2 * (pad + k)) * t, size.height / 2)
+        drawCircle(Color.Black.copy(alpha = 0.22f), k, c.copy(y = c.y + 1.dp.toPx()))
+        drawCircle(Color.White, k, c)
     }
 }
 
@@ -399,8 +425,8 @@ fun StepRow(label: String, value: String, accent: Color, onMinus: () -> Unit, on
 private fun StepBtn(s: String, onClick: () -> Unit) =
     Pressable(Modifier.size(Sp.touch).clip(RoundedCornerShape(Rad.s)).background(Surface2), onClick) { Txt(s, T.title) }
 
-private val SliderTrack = 4.dp
-private val SliderThumb = 9.dp
+private val SliderTrack = 8.dp
+private val SliderThumb = 12.dp
 
 @Composable
 fun SimpleSlider(value: Float, accent: Color, onChange: (Float) -> Unit, onDone: () -> Unit = {}) {
@@ -420,14 +446,17 @@ fun SimpleSlider(value: Float, accent: Color, onChange: (Float) -> Unit, onDone:
             val tw = SliderTrack.toPx()
             drawLine(track, Offset(0f, y), Offset(size.width, y), tw, StrokeCap.Round)
             drawLine(accent, Offset(0f, y), Offset(x, y), tw, StrokeCap.Round)
-            drawCircle(accent, SliderThumb.toPx(), Offset(x, y))
+            val k = SliderThumb.toPx()
+            drawCircle(Color.Black.copy(alpha = 0.25f), k + 1.dp.toPx(), Offset(x, y + 1.dp.toPx()))
+            drawCircle(accent, k, Offset(x, y))
+            drawCircle(Color.White, k * 0.4f, Offset(x, y))
         }
     }
 }
 
 @Composable
 fun Section(title: String, accent: Color, icon: G? = null, content: @Composable () -> Unit) =
-    Column(Modifier.fillMaxWidth().padding(bottom = Sp.l).clip(RoundedCornerShape(Rad.m)).background(Bg).padding(Sp.l)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Sp.l).card(Rad.m, Bg).padding(Sp.l)) {
         Labeled(title.uppercase(), icon, accent, T.section.size, T.section.bold, Ico.s)
         Spacer(Modifier.height(Sp.xs))
         content()
@@ -443,7 +472,7 @@ fun Button(label: String, accent: Color, onClick: () -> Unit, modifier: Modifier
     val primary = style == BtnStyle.Primary
     val fg = if (primary) onAccent(accent) else TextHi
     Pressable(
-        modifier.height(Sp.touch).alpha(if (enabled) 1f else 0.5f).clip(RoundedCornerShape(Rad.l)).background(if (primary) accent else Surface2),
+        modifier.height(Sp.touch).alpha(if (enabled) 1f else 0.5f).card(Rad.l, if (primary) accent else Surface2),
         onClick, enabled = enabled,
     ) { Labeled(label, icon, fg, T.bodyStrong.size, T.bodyStrong.bold, Ico.s, Modifier.padding(horizontal = Sp.xl)) }
 }

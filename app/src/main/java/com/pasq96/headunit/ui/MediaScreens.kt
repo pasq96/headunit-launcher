@@ -1,5 +1,8 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -94,12 +97,12 @@ private fun fmtTime(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); re
 /** Cover, titles, seek bar and a slot for the transport buttons; [compact] stacks the cover above the text. */
 @Composable
 private fun PlayerCard(
-    art: ImageBitmap?, title: String, sub: String, pos: Long, dur: Long, accent: Color, compact: Boolean,
-    modifier: Modifier, onSeek: (Long) -> Unit, lyric: String = "", canSeek: Boolean = true, playing: Boolean = false, controls: @Composable () -> Unit,
+    art: ImageBitmap?, title: String, sub: String, pos: () -> Long, dur: Long, accent: Color, compact: Boolean,
+    modifier: Modifier, onSeek: (Long) -> Unit, lyric: () -> String = { "" }, canSeek: Boolean = true, playing: Boolean = false, controls: @Composable () -> Unit,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
-    val cover = @Composable {
-        Box(Modifier.size(if (compact) 210.dp else 300.dp).clip(RoundedCornerShape(20.dp)).background(Surface2), Alignment.Center) {
+    val cover = @Composable { m: Modifier ->
+        Box(m.card(Rad.l, Surface2), Alignment.Center) {
             if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Glyph(G.MUSIC, TextLo, 90.dp)
         }
     }
@@ -109,10 +112,12 @@ private fun PlayerCard(
             sub.split('\n').filter { it.isNotBlank() }.forEachIndexed { i, line ->
                 Txt(line, if (i == 0) 22 else 18, if (i == 0) TextHi else TextLo, maxLines = 1, align = if (compact) TextAlign.Center else TextAlign.Start, modifier = Modifier.padding(top = 4.dp))
             }
-            if (lyric.isNotBlank()) Txt(lyric, 17, accent, maxLines = 2, align = if (compact) TextAlign.Center else TextAlign.Start, modifier = Modifier.padding(top = 8.dp))
-            val frac = drag ?: if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+            val line = lyric()
+            if (line.isNotBlank()) Txt(line, 17, accent, maxLines = 2, align = if (compact) TextAlign.Center else TextAlign.Start, modifier = Modifier.padding(top = 8.dp))
+            val at = pos()
+            val frac = drag ?: if (dur > 0) (at.toFloat() / dur).coerceIn(0f, 1f) else 0f
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.SpaceBetween) {
-                Txt(fmtTime(if (drag != null) (frac * dur).toLong() else pos), 14, TextLo); Txt(if (dur > 0) fmtTime(dur) else "", 14, TextLo)
+                Txt(fmtTime(if (drag != null) (frac * dur).toLong() else at), 14, TextLo); Txt(if (dur > 0) fmtTime(dur) else "", 14, TextLo)
             }
             if (canSeek) SimpleSlider(frac, accent, { drag = it }, { drag?.let { f -> if (dur > 0) onSeek((f * dur).toLong()) }; drag = null })
             else Box(Modifier.fillMaxWidth().padding(vertical = 20.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Surface2)) {
@@ -123,14 +128,17 @@ private fun PlayerCard(
     }
     Box(modifier) {
         AmbientGlow(art, playing, accent, Modifier.matchParentSize())
-        if (compact) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { cover(); info(Modifier.fillMaxWidth().padding(top = 14.dp)) }
-        else Row(Modifier.fillMaxSize(), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) { cover(); info(Modifier.weight(1f)) }
+        if (compact) Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            cover(Modifier.weight(1f, fill = false).sizeIn(maxWidth = 230.dp, maxHeight = 230.dp).aspectRatio(1f, matchHeightConstraintsFirst = true))
+            info(Modifier.fillMaxWidth().padding(top = Sp.s))
+        }
+        else Row(Modifier.fillMaxSize(), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) { cover(Modifier.size(300.dp)); info(Modifier.weight(1f)) }
     }
 }
 
 @Composable
 private fun PlayButton(playing: Boolean, accent: Color, onClick: () -> Unit) =
-    Box(Modifier.size(84.dp).clip(RoundedCornerShape(42.dp)).background(accent).clickable(onClick = onClick), Alignment.Center) {
+    Box(Modifier.size(80.dp).clip(CircleShape).background(accent).clickable(onClick = onClick), Alignment.Center) {
         Glyph(if (playing) G.PAUSE else G.PLAY, onAccent(accent), 44.dp)
     }
 
@@ -221,7 +229,7 @@ internal fun MusicScreen(vm: LauncherHub, accent: Color) {
         Row(Modifier.fillMaxSize().padding(top = 10.dp), Arrangement.spacedBy(24.dp)) {
             PlayerCard(
                 s.art, t?.title ?: str(R.string.music_idle), listOfNotNull(t?.artist?.takeIf { it.isNotBlank() }, t?.album?.takeIf { it.isNotBlank() }).joinToString("\n"),
-                pos, dur, accent, true, Modifier.weight(0.9f).fillMaxHeight(), { mp.seekTo(it) }, lyrics?.lineAt(pos).orEmpty(), playing = s.playing,
+                { pos }, dur, accent, true, Modifier.weight(0.9f).fillMaxHeight(), { mp.seekTo(it) }, { lyrics?.lineAt(pos).orEmpty() }, playing = s.playing,
             ) {
                 GlyphButton(G.SHUFFLE, if (s.shuffle) accent else TextLo, { mp.toggleShuffle() })
                 GlyphButton(G.PREV, TextHi, { mp.previous() }, glyph = 38.dp)
@@ -232,7 +240,7 @@ internal fun MusicScreen(vm: LauncherHub, accent: Color) {
                     if (s.repeat == REPEAT_ONE) Txt("1", 13, accent, bold = true)
                 }
             }
-            Column(Modifier.weight(1.1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Surface2).padding(12.dp), Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1.1f).fillMaxHeight().card(Rad.l).padding(12.dp), Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     listOf(R.string.music_tab_all, R.string.music_tab_fav, R.string.music_tab_recent, R.string.music_tab_folders).forEachIndexed { i, r ->
                         Chip(str(r), tab == i, accent, 40.dp) { tab = i }
@@ -325,7 +333,7 @@ internal fun BtMusicScreen(vm: LauncherHub, accent: Color) {
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PlayerCard(
                         np.art, np.title ?: "", listOfNotNull(np.artist, np.album).filter { it.isNotBlank() }.joinToString("\n"),
-                        np.position(tick), np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) }, canSeek = np.canSeek, playing = np.playing,
+                        { np.position(tick) }, np.dur, accent, false, Modifier.fillMaxWidth(0.9f), { vm.media.btSeekTo(it) }, canSeek = np.canSeek, playing = np.playing,
                     ) {
                         GlyphButton(G.PREV, TextHi, { vm.media.btPrevious() }, glyph = 42.dp)
                         PlayButton(np.playing, accent) { vm.media.btPlayPause() }
@@ -384,7 +392,7 @@ private const val APK_MIME = "application/vnd.android.package-archive"
 @Composable
 private fun DialogCard(accent: Color, title: String, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) {
-        Column(Modifier.width(520.dp).clip(RoundedCornerShape(20.dp)).background(Bg).padding(22.dp), Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.width(520.dp).card(Rad.l, Bg).padding(22.dp), Arrangement.spacedBy(14.dp)) {
             Txt(title, 20, accent, bold = true, maxLines = 3)
             content()
         }

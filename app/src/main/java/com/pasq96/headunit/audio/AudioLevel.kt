@@ -29,6 +29,8 @@ object AudioLevel {
 
     private var vis: Visualizer? = null
     private var opening = false
+    private var wanted = false
+    private var asleep = false
     private var peak = 0.05f
     private var smooth = 0f
     private var rms = 0f
@@ -37,7 +39,8 @@ object AudioLevel {
 
     @Synchronized
     fun start(ctx: Context) {
-        if (vis != null || opening) return
+        wanted = true
+        if (vis != null || opening || asleep) return
         val app = ctx.applicationContext
         opening = true
         thread(name = "audio-level") {
@@ -51,7 +54,7 @@ object AudioLevel {
 
     @Synchronized
     private fun open() {
-        if (vis != null) return
+        if (vis != null || !wanted || asleep) return
         runCatching {
             val v = Visualizer(0)
             v.enabled = false
@@ -65,6 +68,18 @@ object AudioLevel {
 
     @Synchronized
     fun stop() {
+        wanted = false
+        close()
+    }
+
+    /** No capture while the display is off; picks up again on wake if a glow is still on screen. */
+    @Synchronized
+    fun screen(ctx: Context, on: Boolean) {
+        asleep = !on
+        if (!on) close() else if (wanted) start(ctx)
+    }
+
+    private fun close() {
         vis?.let { runCatching { it.enabled = false; it.release() } }
         vis = null
         _level.value = 0f; _live.value = false

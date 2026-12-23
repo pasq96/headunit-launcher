@@ -1,12 +1,12 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import kotlinx.coroutines.delay
 import android.graphics.Bitmap
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -41,16 +41,18 @@ internal fun AmbientGlow(art: ImageBitmap?, playing: Boolean, accent: Color, mod
         if (playing) AudioLevel.start(ctx)
         onDispose { AudioLevel.stop() }
     }
-    val live by AudioLevel.live.collectAsState()
-    val heard by AudioLevel.level.collectAsState()
+    val live = AudioLevel.live.collectAsState()
+    val heard = AudioLevel.level.collectAsState()
     if (fade < 0.01f) { Box(modifier); return }
     // integer multiples of one period: the loop is seamless
-    val t by rememberInfiniteTransition(label = "ambient").animateFloat(0f, 1f, infiniteRepeatable(tween(28_000, easing = LinearEasing), RepeatMode.Restart), label = "t")
+    // the frame clock stops with the window, so nothing runs while the screen is off or the player is hidden
+    var t by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { while (true) { withFrameMillis { t = (it % LOOP_MS) / LOOP_MS.toFloat() }; delay(FRAME_GAP_MS) } }
     Box(
         modifier.drawBehind {
             val u = t * 2f * PI.toFloat()
             // real loudness when the mix can be read, a gentle synthetic breathing otherwise
-            val level = if (live) heard else 0.55f + 0.25f * sin(u * 9f) + 0.20f * sin(u * 14f + 1.3f)
+            val level = if (live.value) heard.value else 0.55f + 0.25f * sin(u * 9f) + 0.20f * sin(u * 14f + 1.3f)
             val r = max(size.width, size.height) * (0.50f + 0.18f * level)
             val a = (0.08f + 0.30f * level) * fade
             val centers = listOf(
@@ -66,8 +68,11 @@ internal fun AmbientGlow(art: ImageBitmap?, playing: Boolean, accent: Color, mod
     )
 }
 
+private const val LOOP_MS = 28_000L
+private const val FRAME_GAP_MS = 25L
+
 /** The two most vivid, distinct hues of the cover (accent when it has none), plus the accent as third colour. */
-private fun coverColors(art: ImageBitmap?, accent: Color): List<Color> {
+internal fun coverColors(art: ImageBitmap?, accent: Color): List<Color> {
     val src = art?.let { runCatching { it.asAndroidBitmap() }.getOrNull() } ?: return listOf(accent)
     val s = runCatching { Bitmap.createScaledBitmap(src, 16, 16, true) }.getOrNull() ?: return listOf(accent)
     val weight = FloatArray(12); val sum = Array(12) { FloatArray(3) }

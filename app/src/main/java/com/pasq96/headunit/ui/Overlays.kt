@@ -1,5 +1,6 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.runtime.key
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -91,7 +92,6 @@ import com.pasq96.headunit.data.Prefs
 import com.pasq96.headunit.data.ThemeMode
 import com.pasq96.headunit.embed.Embedder
 import com.pasq96.headunit.system.InternalAdb
-import com.pasq96.headunit.system.PermissionGranter
 import com.pasq96.headunit.tools.CarTools
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -148,7 +148,7 @@ private fun EmergencyButton(text: String, icon: G, modifier: Modifier, onClick: 
 fun OverlayLayer(vm: LauncherHub) = HeadUnitTheme(vm) {
     val p by vm.prefs.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
-    val accent = Color(p.accentArgb)
+    val accent = accentColor(p.accentArgb)
     Panel(vm.drawer) { Drawer(vm, p, apps, accent) }
     Panel(vm.radioScreen) { RadioScreen(vm, accent) }
     Panel(vm.settings) { SettingsPanel(vm, apps, accent) }
@@ -196,15 +196,19 @@ private fun Drawer(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (c is DrawerCell.App) Image(c.info.icon, c.info.label, Modifier.size(size))
-            else Box(Modifier.size(size).clip(RoundedCornerShape(size / 4)).background(Surface2), Alignment.Center) {
-                Glyph(when (c) { is DrawerCell.Native -> c.app.glyph; else -> G.DEV }, accent, size * 0.6f)
+            else {
+                val (top, bottom) = TILES[if (c is DrawerCell.Native) c.app.ordinal % TILES.size else TILES.lastIndex]
+                Box(Modifier.size(size).clip(RoundedCornerShape(size / 4)).background(Brush.linearGradient(listOf(top, bottom))), Alignment.Center) {
+                    Glyph(if (c is DrawerCell.Native) c.app.glyph else G.DEV, Color.White, size * 0.56f)
+                }
             }
             if (p.drawerLabels) Txt(label, T.caption, maxLines = 2, align = TextAlign.Center, modifier = Modifier.width(size + Sp.xl).padding(top = Sp.xs))
         }
     }
     // system shortcuts come first: Car Tools (no dock button anymore), then developer options when enabled
-    val shown = remember(apps, p.hidden, p.sort, p.customOrder, p.usage, p.hideStock) {
-        orderedApps(apps, p).let { l -> if (p.hideStock) l.filter { it.pkg.substringBefore('/') !in NATIVE_STOCK_PKGS } else l }
+    val stock = NATIVE_STOCK_PKGS
+    val shown = remember(apps, p.hidden, p.sort, p.customOrder, p.usage, p.hideStock, stock) {
+        orderedApps(apps, p).let { l -> if (p.hideStock) l.filter { it.pkg.substringBefore('/') !in stock } else l }
     }
     val entries: List<DrawerCell> = remember(shown, p.drawerDev) {
         NATIVE_READY.map { DrawerCell.Native(it) } + (if (p.drawerDev) listOf(DrawerCell.Dev) else emptyList()) + shown.map { DrawerCell.App(it) }
@@ -244,6 +248,19 @@ private fun Drawer(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color
     }
 }
 
+/** Gradient per [NativeApp] (by ordinal), the last one for the developer shortcut; all carry a white glyph. */
+private val TILES = listOf(
+    Color(0xFFE5486F) to Color(0xFF9B2355),   // music
+    Color(0xFF3B8CFF) to Color(0xFF1D4FBF),   // bluetooth
+    Color(0xFFE59A1E) to Color(0xFFAD5E0A),   // files
+    Color(0xFF8E63E8) to Color(0xFF5531A8),   // equalizer
+    Color(0xFF2FAE62) to Color(0xFF15703A),   // phone
+    Color(0xFF1AA6B7) to Color(0xFF0C6673),   // phone link
+    Color(0xFFE0603A) to Color(0xFFA0321A),   // car tools
+    Color(0xFF6B7A90) to Color(0xFF3E4A5C),   // stock apps
+    Color(0xFF454F5E) to Color(0xFF262D38),   // developer options
+)
+
 private enum class Destructive { CACHE, STOP, DATA, UNINSTALL }
 
 /** Long-press menu: safe actions first, then destructive ones in red, mildest to harshest (cache, stop, data, uninstall). */
@@ -274,7 +291,7 @@ private fun AppMenu(vm: LauncherHub, p: Prefs, a: AppInfo, accent: Color) {
 
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(MenuW).heightIn(max = MenuMaxH).clip(RoundedCornerShape(Rad.l)).background(Surface)
+            Modifier.align(Alignment.Center).width(MenuW).heightIn(max = MenuMaxH).card(Rad.l)
                 .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState()).padding(Sp.xl),
             Arrangement.spacedBy(Sp.s),
         ) {
@@ -326,7 +343,7 @@ private fun AppPicker(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, kind: Pick
     val close = { vm.picker = null }
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.86f).clip(RoundedCornerShape(Rad.l)).background(Surface)
+            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.86f).card(Rad.l)
                 .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
         ) {
             ScreenHeader(str(if (nav) R.string.picker_nav_title else R.string.picker_player_title), onClose = close)
@@ -359,7 +376,7 @@ private fun DrawerManager(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent
     val close = { vm.manager = false }
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.9f).clip(RoundedCornerShape(Rad.l)).background(Surface)
+            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.9f).card(Rad.l)
                 .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
         ) {
             ScreenHeader(str(R.string.manage_title), onClose = close)
@@ -390,7 +407,7 @@ private fun DockHideManager(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, acce
     val close = { vm.hideManager = false }
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.9f).clip(RoundedCornerShape(Rad.l)).background(Surface)
+            Modifier.align(Alignment.Center).width(ListW).fillMaxHeight(0.9f).card(Rad.l)
                 .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
         ) {
             ScreenHeader(str(R.string.hide_apps_title), onClose = close)
@@ -426,7 +443,7 @@ private fun ColorPicker(vm: LauncherHub, p: Prefs) {
     val ring = TextHi
     Dim(close) {
         Column(
-            Modifier.align(Alignment.Center).width(PickerW).clip(RoundedCornerShape(Rad.l)).background(Surface)
+            Modifier.align(Alignment.Center).width(PickerW).card(Rad.l)
                 .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.xl),
             Arrangement.spacedBy(Sp.m),
         ) {
@@ -545,7 +562,7 @@ private data class DrawerS(
 private data class AppsS(val nav: String?, val media: String?, val mode: MediaMode)
 private data class RadioS(val presets: Int, val swc: Boolean, val fm: Int, val am: Int)
 private data class DockS(
-    val overlay: Boolean, val hideFull: Boolean, val hideApps: Int, val previews: Boolean, val embed: Boolean,
+    val overlay: Boolean, val hideFull: Boolean, val media: Boolean, val hideApps: Int, val previews: Boolean, val embed: Boolean,
     val h24: Boolean, val date: Boolean, val wifi: Boolean, val bt: Boolean,
 )
 private data class ToolsS(val interval: Int, val tempWarn: Int)
@@ -560,33 +577,55 @@ private fun SettingsPanel(vm: LauncherHub, apps: List<AppInfo>, accent: Color) {
         val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
         owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
     }
-    val left: @Composable () -> Unit = {
-        LookSection(vm, accent); LedSection(vm, accent); LayoutSection(vm, accent); DrawerSection(vm, accent)
-    }
-    val right: @Composable () -> Unit = {
-        AppsSection(vm, apps, accent); RadioSection(vm, accent); DockSection(vm, accent); ToolsSection(vm, accent); BootSection(vm, accent)
-        AutograntSection(accent) { tick++ }
-        PermsSection(vm, accent, tick)
-    }
-
+    val page = SettingsPage.entries.getOrElse(vm.settingsPage) { SettingsPage.LOOK }
     Dim({ vm.settings = false }) {
         Column(
-            Modifier.align(Alignment.Center).fillMaxWidth(0.92f).fillMaxHeight(0.94f).clip(RoundedCornerShape(Rad.l)).background(Surface)
-                .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState()).padding(Sp.xl),
+            Modifier.align(Alignment.Center).fillMaxWidth(0.94f).fillMaxHeight(0.94f).card(Rad.l)
+                .pointerInput(Unit) { detectTapGestures { } }.padding(Sp.l),
         ) {
-            Row(Modifier.fillMaxWidth().padding(bottom = Sp.l), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(bottom = Sp.m), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
                 Txt(str(R.string.settings_title), T.title, modifier = Modifier.weight(1f))
                 EmergencyBar(vm, Modifier.weight(2.4f))
                 GlyphButton(G.CLOSE, TextHi, { vm.settings = false })
             }
-            if (LocalConfiguration.current.screenWidthDp >= 800) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.xxl)) {
-                    Column(Modifier.weight(1f)) { left() }
-                    Column(Modifier.weight(1f)) { right() }
+            Row(Modifier.fillMaxSize(), Arrangement.spacedBy(Sp.l)) {
+                Column(Modifier.width(RailW).fillMaxHeight().verticalScroll(rememberScrollState()), Arrangement.spacedBy(Sp.xs)) {
+                    SettingsPage.entries.forEach { s ->
+                        val on = s == page
+                        Row(
+                            Modifier.fillMaxWidth().height(Sp.touch).clip(RoundedCornerShape(Rad.s)).background(if (on) accent else Color.Transparent)
+                                .clickable(role = Role.Tab) { vm.settingsPage = s.ordinal }.padding(horizontal = Sp.m),
+                            Arrangement.spacedBy(Sp.m), Alignment.CenterVertically,
+                        ) {
+                            val fg = if (on) onAccent(accent) else TextHi
+                            Glyph(s.icon, fg, Ico.m)
+                            Txt(str(s.label), if (on) T.bodyStrong else T.body, fg)
+                        }
+                    }
                 }
-            } else { left(); right() }
+                // a new scroll position per page
+                key(page) {
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        when (page) {
+                            SettingsPage.LOOK -> { LookSection(vm, accent); LedSection(vm, accent) }
+                            SettingsPage.LAYOUT -> { LayoutSection(vm, accent); DockSection(vm, accent) }
+                            SettingsPage.DRAWER -> DrawerSection(vm, accent)
+                            SettingsPage.MEDIA -> { AppsSection(vm, apps, accent); RadioSection(vm, accent) }
+                            SettingsPage.SYSTEM -> { BootSection(vm, accent); ToolsSection(vm, accent) }
+                            SettingsPage.PERMS -> { AutograntSection(vm, accent); PermsSection(vm, accent, tick) }
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+private val RailW = 196.dp
+
+private enum class SettingsPage(val label: Int, val icon: G) {
+    LOOK(R.string.sec_look, G.THEME), LAYOUT(R.string.sec_layout, G.SPLIT), DRAWER(R.string.sec_drawer, G.GRID),
+    MEDIA(R.string.page_media, G.MUSIC), SYSTEM(R.string.sec_system, G.POWER), PERMS(R.string.page_perms, G.SHIELD),
 }
 
 @Composable
@@ -722,11 +761,12 @@ private fun RadioSection(vm: LauncherHub, accent: Color) {
 
 @Composable
 private fun DockSection(vm: LauncherHub, accent: Color) {
-    val s = vm.slice { DockS(it.dockOverlay, it.dockHideFull, it.dockHideApps.size, it.previews, it.embedWindows, it.clock24h, it.showDate, it.showWifi, it.showBt) }
+    val s = vm.slice { DockS(it.dockOverlay, it.dockHideFull, it.dockMedia, it.dockHideApps.size, it.previews, it.embedWindows, it.clock24h, it.showDate, it.showWifi, it.showBt) }
     Section(str(R.string.sec_dock), accent, G.DOCK) {
         ToggleRow(str(R.string.dock_overlay), s.overlay, accent, hint = str(R.string.dock_overlay_hint)) { vm.set(K.dockOverlay, it) }
         ToggleRow(str(R.string.dock_hide_full), s.hideFull, accent, hint = str(R.string.dock_hide_full_hint)) { vm.set(K.dockHideFull, it) }
         if (s.hideFull) ChooseRow(str(R.string.dock_hide_apps), str(R.string.dock_hide_apps_count, s.hideApps), accent) { vm.hideManager = true }
+        ToggleRow(str(R.string.dock_media), s.media, accent, hint = str(R.string.dock_media_hint)) { vm.set(K.dockMedia, it) }
         ToggleRow(str(R.string.previews), s.previews, accent, hint = str(R.string.previews_hint)) { vm.set(K.previews, it) }
         ToggleRow(str(R.string.embed_windows), s.embed, accent, hint = str(R.string.embed_windows_hint)) { vm.set(K.embedWindows, it) }
         ToggleRow(str(R.string.clock_24h), s.h24, accent) { vm.set(K.clock24, it) }
@@ -759,20 +799,11 @@ private fun BootSection(vm: LauncherHub, accent: Color) {
 }
 
 @Composable
-private fun AutograntSection(accent: Color, onDone: () -> Unit) {
-    val ctx = LocalContext.current
-    var busy by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf<PermissionGranter.Report?>(null) }
-    val scope = rememberCoroutineScope()
+private fun AutograntSection(vm: LauncherHub, accent: Color) {
     Section(str(R.string.sec_autogrant), accent, G.SHIELD) {
         Txt(str(R.string.autogrant_hint), T.caption, TextLo, maxLines = 4, modifier = Modifier.padding(bottom = Sp.s))
-        Chip(str(if (busy) R.string.autogrant_busy else R.string.autogrant_run), false, accent, icon = G.SHIELD) {
-            if (!busy) {
-                busy = true
-                scope.launch { report = withContext(Dispatchers.IO) { PermissionGranter.run(ctx) }; busy = false; onDone() }
-            }
-        }
-        report?.let { r ->
+        Chip(str(if (vm.granting) R.string.autogrant_busy else R.string.autogrant_run), false, accent, icon = G.SHIELD) { vm.autogrant() }
+        vm.grantReport?.let { r ->
             r.fail?.let { Banner(BannerKind.WARN, str(if (it == InternalAdb.Fail.AUTH) R.string.autogrant_err_auth else R.string.autogrant_err_connect), Modifier.padding(top = Sp.s)) }
             r.steps.forEach { (label, ok) -> Stat(str(label), str(if (ok) R.string.perm_ok else R.string.autogrant_fail), if (ok) Ok else Warn, if (ok) G.CHECK else G.WARN) }
         }
@@ -782,10 +813,10 @@ private fun AutograntSection(accent: Color, onDone: () -> Unit) {
 @Composable
 private fun PermsSection(vm: LauncherHub, accent: Color, tick: Int) {
     val ctx = LocalContext.current
-    val overlay = remember(tick) { Settings.canDrawOverlays(ctx) }
-    val write = remember(tick) { CarTools.canWriteSettings(ctx) }
-    val listener = remember(tick) { vm.media.hasAccess() }
-    val freeform = remember(tick) { Embedder.freeformEnabled(ctx) }
+    val overlay = remember(tick, vm.grantReport) { Settings.canDrawOverlays(ctx) }
+    val write = remember(tick, vm.grantReport) { CarTools.canWriteSettings(ctx) }
+    val listener = remember(tick, vm.grantReport) { vm.media.hasAccess() }
+    val freeform = remember(tick, vm.grantReport) { Embedder.freeformEnabled(ctx) }
     Section(str(R.string.sec_perms), accent, G.SHIELD) {
         PermRow(str(R.string.perm_overlay), overlay) { vm.closeOverlays(); openOverlayAccess(ctx) }
         PermRow(str(R.string.perm_write), write) { vm.closeOverlays(); openWriteSettings(ctx) }

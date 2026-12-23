@@ -138,7 +138,7 @@ object FileOps {
                         }
                     }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: Throwable) {   // cancel, stick pulled out, disk full
                 dst.delete()   // never leave a half-written copy behind
                 throw e
             }

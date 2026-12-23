@@ -1,5 +1,16 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.data.SOURCE_RADIO
+import android.os.SystemClock
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.mutableLongStateOf
+import com.pasq96.headunit.media.NowPlaying
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.StrokeCap
@@ -86,7 +97,7 @@ fun HomeScreen(vm: LauncherHub) = HeadUnitTheme(vm) { HomeContent(vm) }
 private fun HomeContent(vm: LauncherHub) {
     val p by vm.prefs.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
-    val accent = Color(p.accentArgb)
+    val accent = accentColor(p.accentArgb)
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         // With the dock in the overlay service the in-activity dock stays a blank spacer of the same size (same panel geometry).
@@ -200,12 +211,13 @@ private fun Handle(accent: Color, onStart: () -> Unit, onDrag: (Float) -> Unit, 
     val start by rememberUpdatedState(onStart)
     val drag by rememberUpdatedState(onDrag)
     val end by rememberUpdatedState(onEnd)
+    var held by remember { mutableStateOf(false) }
     Box(
         Modifier.fillMaxSize().pointerInput(Unit) {
-            detectHorizontalDragGestures(onDragStart = { start() }, onDragEnd = { end() }, onDragCancel = { end() }) { c, dx -> c.consume(); drag(dx) }
+            detectHorizontalDragGestures(onDragStart = { held = true; start() }, onDragEnd = { held = false; end() }, onDragCancel = { held = false; end() }) { c, dx -> c.consume(); drag(dx) }
         },
         Alignment.Center,
-    ) { Box(Modifier.size(HandleBarW, HandleBarH).clip(CircleShape).background(accent)) }
+    ) { Box(Modifier.size(HandleBarW, HandleBarH).clip(CircleShape).background(if (held) accent else TextLo.copy(alpha = 0.4f))) }
 }
 
 /** Placeholder window for an app shown through the Embedder (the real app is drawn above it by the system). */
@@ -215,30 +227,41 @@ private fun AppPanel(title: String, kind: PickerKind, pkg: String?, vm: Launcher
     val apps by vm.apps.collectAsStateWithLifecycle()
     val shots by vm.previews.collectAsStateWithLifecycle()
     val p by vm.prefs.collectAsStateWithLifecycle()
-    val label = apps.firstOrNull { it.pkg == pkg }?.label
+    val app = apps.firstOrNull { it.pkg == pkg }
+    val label = app?.label
     val shot = pkg?.let { shots[it] }
     val embed = p.embedWindows && Embedder.canEmbed(ctx)
     Box(
-        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface)
-            .clickable { if (pkg == null) vm.picker = kind else Embedder.launch(ctx, pkg, if (embed) rect() else null) },
+        modifier.card().clickable { if (pkg == null) vm.picker = kind else Embedder.launch(ctx, pkg, if (embed) rect() else null) },
         Alignment.Center,
     ) {
         if (shot != null) {
             Image(shot, label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.align(Alignment.BottomStart).padding(Sp.m).clip(RoundedCornerShape(Rad.s)).background(Bg.copy(alpha = 0.72f)).padding(horizontal = Sp.m, vertical = Sp.xs)) {
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(Sp.m).card(Rad.l, Bg.copy(alpha = 0.82f)).padding(horizontal = Sp.m, vertical = Sp.s),
+                Arrangement.spacedBy(Sp.s), Alignment.CenterVertically,
+            ) {
+                if (app != null) Image(app.icon, null, Modifier.size(Ico.m))
                 Txt(label ?: title, T.bodyStrong)
             }
-        } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Txt(title, T.title)
+        } else Column(Modifier.padding(Sp.xl), Arrangement.spacedBy(Sp.m, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            // a soft accent halo behind the app (or the panel's own symbol) so an empty panel still reads as a button
+            Box(
+                Modifier.size(PanelIcon * 1.7f).drawBehind { drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color.Transparent))) },
+                Alignment.Center,
+            ) {
+                if (app != null) Image(app.icon, null, Modifier.size(PanelIcon))
+                else Glyph(if (kind == PickerKind.NAV) G.NAV else G.MUSIC, accent, PanelIcon * 0.7f)
+            }
+            Txt(label ?: title, T.headline, align = TextAlign.Center)
             Txt(
                 when {
                     pkg == null -> str(R.string.panel_pick_app)
                     !embed -> str(R.string.panel_open_fullscreen, label ?: pkg)
                     else -> str(R.string.panel_reopen, label ?: pkg)
                 },
-                T.body, TextLo, Modifier.padding(Sp.xl), maxLines = 3, align = TextAlign.Center,
+                T.body, TextLo, maxLines = 3, align = TextAlign.Center,
             )
-            if (pkg != null) Box(Modifier.size(Sp.touch, Sp.xs).background(accent))
         }
     }
 }
@@ -271,10 +294,11 @@ private fun MediaSwitch(vm: LauncherHub, accent: Color, modifier: Modifier) {
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), pageSpacing = Sp.s) { page ->
             if (page == 0) MediaCard(vm, accent, Modifier.fillMaxSize()) else RadioPanel(vm, accent, Modifier.fillMaxSize())
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.s, Alignment.CenterHorizontally), Alignment.CenterVertically) {
             repeat(2) { i ->
                 val on = pager.currentPage == i
-                Box(Modifier.padding(Sp.xs).size(if (on) Sp.m else Sp.s).clip(CircleShape).background(if (on) accent else Surface2))
+                val w by animateDpAsState(if (on) Sp.xl else Sp.s, tween(Mo.base), label = "dot")
+                Box(Modifier.size(w, Sp.s).clip(CircleShape).background(if (on) accent else Surface2))
             }
         }
     }
@@ -286,15 +310,18 @@ private fun MediaCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
     val np by vm.media.state.collectAsStateWithLifecycle()
     val bt by vm.media.btState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    // the card takes its mood from the cover: a still wash, no animation on the home screen
+    val tint = remember(np.art, accent) { coverColors(np.art, accent).first() }
     Column(
-        modifier.clip(RoundedCornerShape(Rad.m)).background(Surface).clickable {
-            // opens full screen and starts playing, like the radio tile
-            if (np.pkg != null && np.pkg == bt.pkg) { vm.openNative(NativeApp.BT); vm.media.btPlay() }
-            else {
-                vm.openNative(NativeApp.MUSIC)
-                scope.launch { if (!vm.music.state.value.playing) { vm.music.resumeLast(); vm.music.toggle() } }
-            }
-        }.padding(Sp.m),
+        modifier.card().drawBehind { drawRect(Brush.verticalGradient(listOf(tint.copy(alpha = 0.34f), Color.Transparent), endY = size.height * 0.85f)) }
+            .clickable {
+                // opens full screen and starts playing, like the radio tile
+                if (np.pkg != null && np.pkg == bt.pkg) { vm.openNative(NativeApp.BT); vm.media.btPlay() }
+                else {
+                    vm.openNative(NativeApp.MUSIC)
+                    scope.launch { if (!vm.music.state.value.playing) { vm.music.resumeLast(); vm.music.toggle() } }
+                }
+            }.padding(Sp.m),
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         if (!np.hasAccess) {
@@ -303,16 +330,37 @@ private fun MediaCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
             return@Column
         }
         // the cover takes all the height the text and buttons leave free
-        Box(Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(Rad.s)).background(Surface2), Alignment.Center) {
-            np.art?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+            Box(Modifier.aspectRatio(1f).card(Rad.m, Surface2), Alignment.Center) {
+                val art = np.art
+                if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Glyph(G.MUSIC, TextLo, Ico.l + Sp.xl)
+            }
         }
         Txt(np.title ?: str(R.string.media_no_track), T.title, modifier = Modifier.padding(top = Sp.s), align = TextAlign.Center)
         Txt(np.artist ?: "", T.body, TextLo, align = TextAlign.Center)
-        Row(Modifier.padding(top = Sp.s), Arrangement.spacedBy(Sp.m), Alignment.CenterVertically) {
-            GlyphButton(G.PREV, TextHi, { vm.media.previous() }, Sp.touch + Sp.s, Ico.l)
-            GlyphButton(if (np.playing) G.PAUSE else G.PLAY, accent, { vm.media.playPause() }, Sp.touch + Sp.xl, Ico.l + Sp.s)
-            GlyphButton(G.NEXT, TextHi, { vm.media.next() }, Sp.touch + Sp.s, Ico.l)
+        TrackProgress(np, accent, Modifier.padding(horizontal = Sp.l, vertical = Sp.xs))
+        Row(Modifier.padding(top = Sp.xs), Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
+            GlyphButton(G.PREV, TextHi, { vm.media.previous() }, Sp.touch, Ico.l)
+            Box(Modifier.size(Sp.touch + Sp.l).clip(CircleShape).background(accent).clickable { vm.media.playPause() }, Alignment.Center) {
+                Glyph(if (np.playing) G.PAUSE else G.PLAY, onAccent(accent), Ico.l, str(if (np.playing) R.string.a11y_pause else R.string.a11y_play))
+            }
+            GlyphButton(G.NEXT, TextHi, { vm.media.next() }, Sp.touch, Ico.l)
         }
+    }
+}
+
+/** Thin elapsed bar, advanced once a second while playing; the clock is read while drawing, so a tick never recomposes. */
+@Composable
+private fun TrackProgress(np: NowPlaying, accent: Color, modifier: Modifier) {
+    var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(np.playing, np.stamp) { tick = SystemClock.elapsedRealtime(); while (np.playing && np.dur > 0) { delay(1_000); tick = SystemClock.elapsedRealtime() } }
+    val track = Surface2
+    Canvas(modifier.fillMaxWidth().height(Sp.xs)) {
+        if (np.dur <= 0) return@Canvas
+        val y = size.height / 2
+        drawLine(track, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
+        val f = (np.position(tick).toFloat() / np.dur).coerceIn(0f, 1f)
+        if (f > 0f) drawLine(accent, Offset(0f, y), Offset(size.width * f, y), size.height, StrokeCap.Round)
     }
 }
 
@@ -322,17 +370,17 @@ private fun MediaCard(vm: LauncherHub, accent: Color, modifier: Modifier) {
 internal fun DockLayer(hub: LauncherHub) = HeadUnitTheme(hub) {
     val p by hub.prefs.collectAsStateWithLifecycle()
     val apps by hub.apps.collectAsStateWithLifecycle()
-    Dock(hub, p, apps, Color(p.accentArgb))
+    Dock(hub, p, apps, accentColor(p.accentArgb))
 }
 
 /** Swipe distance that reveals a hidden dock. */
 private const val SWIPE_PX = 36f
 
-// handle pill, hosted-app title bar covered by the shield (must match the system bar), preview art, active-app dock border
-private val HandleBarW = 6.dp
-private val HandleBarH = 72.dp
+// handle pill, hosted-app title bar covered by the shield (must match the system bar), preview art
+private val HandleBarW = 5.dp
+private val HandleBarH = 56.dp
+private val PanelIcon = 96.dp
 private val TitleBarH = 36.dp
-private val RoleBorder = 2.dp
 
 /** Invisible edge zone: a swipe towards the screen brings the dock back (no tab is drawn over full-screen apps). */
 @Composable
@@ -358,27 +406,71 @@ internal fun dockSize(p: Prefs): Modifier =
 private fun Dock(vm: LauncherHub, p: Prefs, apps: List<AppInfo>, accent: Color) {
     val vertical = p.dock != DockPos.BOTTOM
     val pinned = remember(apps, p.pinned) { p.pinned.mapNotNull { pkg -> apps.firstOrNull { it.pkg == pkg } } }
-    val mod = dockSize(p).background(Surface)
+    val edge = Outline
+    // a hairline on the side that faces the panels
+    val mod = dockSize(p).background(Surface).drawBehind {
+        val t = 1.dp.toPx()
+        when (p.dock) {
+            DockPos.BOTTOM -> drawRect(edge, size = Size(size.width, t))
+            DockPos.LEFT -> drawRect(edge, Offset(size.width - t, 0f), Size(t, size.height))
+            DockPos.RIGHT -> drawRect(edge, size = Size(t, size.height))
+        }
+    }
     val icon: @Composable (AppInfo) -> Unit = { a -> DockIcon(a, a.pkg == p.navPkg || a.pkg == p.mediaPkg, p.iconDp, p.dockLabels && (p.dock != com.pasq96.headunit.data.DockPos.BOTTOM || p.dockDp >= p.iconDp + 40), vm, accent) }
     val buttons: @Composable () -> Unit = {
         GlyphButton(when (p.panels) { Panels.BOTH -> G.SPLIT; Panels.NAV -> G.SOLO_L; Panels.MEDIA -> G.SOLO_R }, TextHi, { vm.cyclePanels() })
         GlyphButton(G.GEAR, TextHi, { vm.settings = !vm.settings; vm.drawer = false }, desc = str(R.string.settings_title))
-        GlyphButton(G.GRID, accent, { vm.drawer = !vm.drawer }, glyph = Ico.l, desc = str(R.string.drawer_title))
+        Box(Modifier.clip(RoundedCornerShape(Rad.m)).background(accent.copy(alpha = 0.16f))) {
+            GlyphButton(G.GRID, accent, { vm.drawer = !vm.drawer }, glyph = Ico.l, desc = str(R.string.drawer_title))
+        }
     }
     if (vertical) {
         Column(mod.padding(vertical = Sp.s), Arrangement.spacedBy(Sp.s), Alignment.CenterHorizontally) {
             ClockBlock(p, vertical = true, vm, accent)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Sp.s), horizontalAlignment = Alignment.CenterHorizontally) { items(pinned, key = { it.pkg }) { icon(it) } }
+            if (p.dockMedia) DockMedia(vm, p, accent, vertical = true)
             buttons()
         }
     } else {
         Row(mod.padding(horizontal = Sp.m), Arrangement.spacedBy(Sp.s), Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Sp.s), verticalAlignment = Alignment.CenterVertically) { items(pinned, key = { it.pkg }) { icon(it) } }
+            if (p.dockMedia) DockMedia(vm, p, accent, vertical = false)
             buttons()
             ClockBlock(p, vertical = false, vm, accent)
         }
     }
 }
+
+/**
+ * Mini transport in the dock, only while the home media panel is out of sight (navigator or another app in front,
+ * maps-only layout): radio while it is audible, otherwise the active media session.
+ */
+@Composable
+private fun DockMedia(vm: LauncherHub, p: Prefs, accent: Color, vertical: Boolean) {
+    if (vm.homeVisible && p.panels != Panels.NAV && p.mediaMode != MediaMode.EMBED && !vm.hasOverlay()) return
+    val np by vm.media.state.collectAsStateWithLifecycle()
+    val r by vm.radio.state.collectAsStateWithLifecycle()
+    // a radio muted from here stays in the dock (with PLAY) until something else starts
+    val radio = (r.live && !r.muted) || (r.muted && !np.playing && p.lastSource == SOURCE_RADIO)
+    if (!radio && (np.pkg == null || np.title == null)) return
+    val playing = if (radio) !r.muted else np.playing
+    val toggle = { if (radio) vm.radio.toggleMute() else vm.media.playPause() }
+    val play: @Composable () -> Unit = {
+        GlyphButton(if (!playing) G.PLAY else if (radio) G.STOP else G.PAUSE, accent, toggle)
+    }
+    if (vertical) { play(); return }
+    Row(Modifier.card(Rad.m, Surface2).padding(start = Sp.s), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(DockTitleW).height(Sp.touch).clickable { if (radio) vm.radioScreen = true else vm.openNative(if (np.pkg == vm.media.btState.value.pkg) NativeApp.BT else NativeApp.MUSIC) }, Arrangement.Center) {
+            Txt(if (radio) r.ps ?: fmtFreq(r.freqKhz, unit = true) else np.title.orEmpty(), T.bodyStrong)
+            Txt(if (radio) fmtFreq(r.freqKhz, unit = true) else np.artist.orEmpty(), T.caption, TextLo)
+        }
+        GlyphButton(G.PREV, TextHi, { if (radio) vm.steerRadio(false) else vm.media.previous() }, glyph = Ico.m)
+        play()
+        GlyphButton(G.NEXT, TextHi, { if (radio) vm.steerRadio(true) else vm.media.next() }, glyph = Ico.m)
+    }
+}
+
+private val DockTitleW = 132.dp
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -387,7 +479,9 @@ private fun DockIcon(a: AppInfo, role: Boolean, iconDp: Int, labels: Boolean, vm
     Column(
         Modifier.clip(RoundedCornerShape(Rad.s))
             .androidxCombined(onClick = { vm.recordUse(a.pkg); Embedder.launch(ctx, a.pkg, vm.boundsFor(a.pkg)) }, onLong = { vm.menuApp = a })
-            .then(if (role) Modifier.border(RoleBorder, accent, RoundedCornerShape(Rad.s)) else Modifier).padding(Sp.xs),
+            // the navigator and the player carry a small accent mark under the icon
+            .drawBehind { if (role) drawRoundRect(accent, Offset(size.width / 2 - 9.dp.toPx(), size.height - 3.dp.toPx()), Size(18.dp.toPx(), 3.dp.toPx()), CornerRadius(2.dp.toPx())) }
+            .padding(Sp.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(a.icon, a.label, Modifier.size(iconDp.dp))
@@ -408,14 +502,15 @@ private fun ClockBlock(p: Prefs, vertical: Boolean, vm: LauncherHub, accent: Col
         if (p.showWifi && l.hotspot) Glyph(G.HOTSPOT, accent, Ico.s)
         if (p.showBt) Glyph(G.BT, if (l.bluetooth) Info else off, Ico.s)
     }
+    val narrow = vertical && p.dockDp < 96      // "23:59" at headline size needs the whole width
     val clock: @Composable () -> Unit = {
-        Column(Modifier.clickable { vm.clockScreen = true }.padding(Sp.xs), horizontalAlignment = Alignment.CenterHorizontally) {
-            Txt(time, T.headline)
+        Column(Modifier.clickable { vm.clockScreen = true }.padding(vertical = Sp.xs), horizontalAlignment = Alignment.CenterHorizontally) {
+            Txt(time, if (narrow) T.value else T.headline)
             if (p.showDate) Txt(date, T.caption, TextLo)
         }
     }
     if (vertical) {
-        Column(Modifier.padding(horizontal = Sp.s), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             clock()
             if (p.showWifi || p.showBt) Row(Modifier.padding(top = Sp.xs), Arrangement.spacedBy(Sp.s)) { icons() }
         }

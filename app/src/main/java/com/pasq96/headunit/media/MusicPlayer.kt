@@ -86,6 +86,8 @@ class MusicPlayer(private val ctx: Context) {
     private var fails = 0              // consecutive unplayable tracks, bounds the skip-forward loop
     private var pendingSeek = 0L       // restored position, applied once the player is prepared
     private var resumeOnGain = false
+    private var prepared = false       // MediaPlayer accepts transport calls only after onPrepared
+    private var playWhenReady = false  // what to do when it gets there
 
     private val mountRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -212,7 +214,7 @@ class MusicPlayer(private val ctx: Context) {
         start()
     }
 
-    fun toggle() { if (playingNow()) pause() else playNow() }
+    fun toggle() { resumeOnGain = false; if (wantsPlay()) pause() else playNow() }
 
     /** [broken] = the current track could not be played: skip it even under repeat-one. */
     fun next(auto: Boolean = false, broken: Boolean = false) {
@@ -239,20 +241,24 @@ class MusicPlayer(private val ctx: Context) {
 
     fun seekTo(ms: Long) {
         val p = mp
-        if (p == null) pendingSeek = ms else runCatching { p.seekTo(ms.toInt()) }
+        if (p == null || !prepared) pendingSeek = ms else runCatching { p.seekTo(ms.toInt()) }
         publish()
     }
 
-    fun position(): Long = runCatching { mp?.currentPosition?.toLong() }.getOrNull() ?: pendingSeek
-    fun duration(): Long = runCatching { mp?.duration?.toLong() }.getOrNull()?.coerceAtLeast(0) ?: 0L
+    fun position(): Long = (if (prepared) runCatching { mp?.currentPosition?.toLong() }.getOrNull() else null) ?: pendingSeek
+    fun duration(): Long = (if (prepared) runCatching { mp?.duration?.toLong() }.getOrNull()?.coerceAtLeast(0) else null) ?: 0L
     fun toggleShuffle() { _state.update { it.copy(shuffle = !it.shuffle) } }
     fun cycleRepeat() { _state.update { it.copy(repeat = (it.repeat + 1) % 3) } }
 
-    private fun playingNow() = runCatching { mp?.isPlaying == true }.getOrDefault(false)
+    private fun playingNow() = prepared && runCatching { mp?.isPlaying == true }.getOrDefault(false)
+
+    /** Playing, or about to once the track is prepared. */
+    private fun wantsPlay() = if (mp != null && !prepared) playWhenReady else playingNow()
 
     private fun playNow() {
         val p = mp
-        if (p == null) { if (_state.value.queue.isNotEmpty()) start() } else if (!playingNow()) resume()
+        if (p == null) { if (_state.value.queue.isNotEmpty()) start() }
+        else if (!wantsPlay()) resume()
     }
 
     private fun start() {
@@ -261,6 +267,7 @@ class MusicPlayer(private val ctx: Context) {
         if (!requestFocus()) { publish(); return }
         val p = MediaPlayer()
         mp = p
+        playWhenReady = true
         val ok = runCatching {
             p.setAudioAttributes(ATTRS)
             p.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK)   // keep the CPU up while the screen sleeps
@@ -270,9 +277,10 @@ class MusicPlayer(private val ctx: Context) {
             p.setOnPreparedListener {
                 if (mp !== it) return@setOnPreparedListener
                 fails = 0
+                prepared = true
                 if (pendingSeek > 0) { it.seekTo(pendingSeek.toInt()); pendingSeek = 0 }
-                it.start()
-                markRecent(t); saveResume(0); publishMeta(); publish(); startTicker()
+                if (playWhenReady) { it.start(); markRecent(t); saveResume(0) }
+                publishMeta(); publish(); startTicker()
             }
             p.prepareAsync()
         }.isSuccess
@@ -288,8 +296,12 @@ class MusicPlayer(private val ctx: Context) {
         next(auto = true, broken = true)
     }
 
-    private fun pause() { if (mp != null) { saveResume(); runCatching { mp?.pause() } }; publish() }
-    private fun resume() { if (requestFocus()) { runCatching { mp?.start() }; publish() } }
+    private fun pause() { playWhenReady = false; if (mp != null) { saveResume(); if (prepared) runCatching { mp?.pause() } }; publish() }
+    private fun resume() {
+        if (!requestFocus()) return
+        if (prepared) runCatching { mp?.start() } else playWhenReady = true
+        publish()
+    }
 
     private fun stopPlayback() { saveResume(); ticker?.cancel(); stopPlayer(); abandonFocus(); session?.isActive = false; hostService(false); publish() }
 
@@ -299,7 +311,7 @@ class MusicPlayer(private val ctx: Context) {
         runCatching { if (on) ContextCompat.startForegroundService(ctx, i) else ctx.stopService(i) }
     }
 
-    private fun stopPlayer() { mp?.let { runCatching { it.reset(); it.release() } }; mp = null }
+    private fun stopPlayer() { mp?.let { runCatching { it.reset(); it.release() } }; mp = null; prepared = false }
 
     fun release() {
         saveResume(); ticker?.cancel(); stopPlayer(); abandonFocus(); hostService(false)
@@ -323,7 +335,7 @@ class MusicPlayer(private val ctx: Context) {
     private val focusListener = AudioManager.OnAudioFocusChangeListener {
         when (it) {
             AudioManager.AUDIOFOCUS_LOSS -> { resumeOnGain = false; pause() }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { resumeOnGain = playingNow(); pause() }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { resumeOnGain = resumeOnGain || wantsPlay(); pause() }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> mp?.setVolume(0.3f, 0.3f)
             AudioManager.AUDIOFOCUS_GAIN -> { mp?.setVolume(1f, 1f); if (resumeOnGain) { resumeOnGain = false; resume() } }
         }
@@ -344,7 +356,7 @@ class MusicPlayer(private val ctx: Context) {
         s.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
         s.setCallback(object : MediaSession.Callback() {
             override fun onPlay() { playNow() }
-            override fun onPause() { if (playingNow()) pause() }
+            override fun onPause() { resumeOnGain = false; if (wantsPlay()) pause() }
             override fun onStop() { stopPlayback() }
             override fun onSkipToNext() = next()
             override fun onSkipToPrevious() = previous()
@@ -355,7 +367,7 @@ class MusicPlayer(private val ctx: Context) {
 
     /** Playback state only (cheap); track data goes through [publishMeta]. */
     private fun publish() {
-        val playing = playingNow()
+        val playing = wantsPlay()
         _state.update { if (it.playing == playing) it else it.copy(playing = playing) }
         val s = session ?: return
         val st = when {

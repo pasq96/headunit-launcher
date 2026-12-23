@@ -77,6 +77,13 @@ adb shell settings put global enable_freeform_support 0    # per annullare il fr
 - **Limiti noti**: il ridimensionamento di un task già aperto dipende dal firmware; se la finestra non si adatta al volo,
   tocca il pannello per riaprire l'app con le nuove misure.
 
+## Interfaccia
+
+- **Home**: il riquadro musica prende il colore della copertina e mostra l'avanzamento del brano; il riquadro radio ha play/stop, seek e una riga di memorie richiamabili con un tocco.
+- **Mini comandi nella dock**: quando il riquadro musica non è visibile (navigatore o altra app davanti, layout solo mappa) la dock mostra titolo e prev/play/next della radio o della sessione attiva. Si disattivano da Impostazioni > Layout.
+- **Impostazioni a categorie**: Aspetto, Layout, Drawer app, Media, Sistema, Permessi; viene composta solo la pagina aperta.
+- **Telefono**: tieni premuto `0` per il `+`, tieni premuto cancella per svuotare il numero.
+
 ## Impostazioni
 
 **Aspetto**: tema Scuro (predefinito), Chiaro o Auto; lingua Italiano (predefinita) o Inglese, cambio immediato; colore di accento.

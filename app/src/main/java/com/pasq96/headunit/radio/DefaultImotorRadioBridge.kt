@@ -65,6 +65,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
     private var taJob: Job? = null
     private val audioMgr by lazy { ctx.getSystemService(AudioManager::class.java) }
     private var focus: AudioFocusRequest? = null
+    @Volatile private var started = false     // this process switched the tuner on ('live' only means the firmware answers)
     private val procLock = Any()
     private var proc: Process? = null          // guarded by procLock
     private var running = false                // guarded by procLock: false = stop() won the race, never keep a new logcat
@@ -309,6 +310,7 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val raw = if (b.am) khz else khz / 10
         apply(raw)   // show it at once, the next poll confirms or corrects
         if (_state.value.muted) { touch { copy(muted = false) }; grabFocus(); selectRadioChannel() }
+        started = true
         onAudible?.invoke()
         fw.call("play", b.code, raw, -1)
     }
@@ -327,12 +329,14 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val st = _state.value
         if (!st.muted) {
             touch { copy(muted = true) }
+            started = false
             dropFocus()
             if (!fw.call("setRadioMode", 0)) fw.call("releaseMode")
         } else {
             touch { copy(muted = false) }
             grabFocus()
             selectRadioChannel()
+            started = true
             onAudible?.invoke()
             fw.call("setRadioMode", 1)
             if (st.freqKhz > 0) fw.call("play", st.band.code, if (st.band.am) st.freqKhz else st.freqKhz / 10, -1)
@@ -355,9 +359,10 @@ class DefaultImotorRadioBridge(context: Context) : ImotorRadioController {
         val st = _state.value
         selectRadioChannel()
         // already playing: retuning on every screen open only glitches the audio
-        if (st.live && !st.muted && st.freqKhz > 0) { grabFocus(); return@run }
+        if (started && st.live && !st.muted && st.freqKhz > 0) { grabFocus(); return@run }
         touch { copy(muted = false) }
         grabFocus()
+        started = true
         onAudible?.invoke()
         fw.call("setRadioMode", 1)
         // frequency unknown after boot: retune a known one so the display and seek/step start from a real station

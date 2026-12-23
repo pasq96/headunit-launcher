@@ -2,4 +2,8 @@
 <resources>
     <string name="ui_close">Close</string>
     <string name="ui_loading">Loading…</string>
+    <string name="dock_media">Media controls in the dock</string>
+    <string name="dock_media_hint">Shown while the music panel is out of sight</string>
+    <string name="page_media">Media</string>
+    <string name="page_perms">Permissions</string>
 </resources>

@@ -113,9 +113,12 @@ class MediaRepo(private val ctx: Context) {
         coverJob?.cancel(); coverJob = null
     }
 
+    var mayAutoplay: () -> Boolean = { true }
+
     /** The AVRCP session shows up a moment after the link: wait for it, and leave alone a phone that is already playing. */
     private suspend fun autoplay() {
         delay(AUTOPLAY_DELAY_MS)
+        if (!mayAutoplay()) return
         repeat(AUTOPLAY_TRIES) {
             val c = bt.controller
             if (c != null) { if (!any.state.value.playing) c.transportControls.play(); return }
@@ -177,6 +180,7 @@ class MediaRepo(private val ctx: Context) {
         private var artImage: ImageBitmap? = null
         private var artUri: String? = null
         private var lookedKey: String? = null
+        private var artLooked = false      // [artImage] came from the online lookup, so it belongs to [lookedKey] only
         private var queue: List<QueueEntry> = emptyList()
 
         private val callback = object : MediaController.Callback() {
@@ -234,8 +238,15 @@ class MediaRepo(private val ctx: Context) {
                         ctx.contentResolver.openInputStream(u)?.use { BitmapFactory.decodeStream(it, null, opts) }
                     }.onFailure { Log.w("HUMedia", "cover $uri: $it") }.getOrNull()
                 }
-                if (bmp != null && artUri == uri) { artImage = bmp.asImageBitmap(); publish() }
+                if (bmp != null && artUri == uri) { artImage = bmp.asImageBitmap(); artLooked = false; publish() }
             }
+        }
+
+        /** Centre crop to a square of at most [ART_PX]: wide video thumbnails are cut, not squashed. */
+        private fun square(b: Bitmap): ImageBitmap {
+            val side = minOf(b.width, b.height)
+            val crop = if (b.width == b.height) b else Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+            return (if (side > ART_PX) Bitmap.createScaledBitmap(crop, ART_PX, ART_PX, true) else crop).asImageBitmap()
         }
 
         private fun publish() {
@@ -246,15 +257,18 @@ class MediaRepo(private val ctx: Context) {
                 ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
                 ?: c?.packageName?.let { NotifCovers.map.value[it] }
             if (raw !== artKey) {
+                // sessions hand out a new Bitmap on every read: identical pixels are the same cover
+                val same = raw != null && artKey?.let { raw.sameAs(it) } == true
                 artKey = raw
-                artImage = raw?.let { Bitmap.createScaledBitmap(it, ART_PX, ART_PX, true).asImageBitmap() }
+                if (!same) { artImage = raw?.let { square(it) }; artLooked = false }
             }
             // phones send the cover as a content uri (AVRCP cover art) more often than as a bitmap
             val uri = if (raw != null) null else listOf(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI, MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
                 .firstNotNullOfOrNull { md?.getString(it)?.takeIf { u -> u.isNotBlank() } }
             if (uri != artUri) {
                 artUri = uri
-                if (uri != null) loadArt(uri) else if (raw == null) artImage = null
+                if (raw == null) artImage = null   // never leave the previous cover up while, or if, the new one fails to load
+                if (uri != null) loadArt(uri)
             }
             // nothing usable in the session: ask by artist and title
             val tTitle = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
@@ -264,11 +278,12 @@ class MediaRepo(private val ctx: Context) {
             val key = if (noArt && tTitle.isNotEmpty() && tArtist.isNotEmpty()) "$tArtist|$tTitle|$tAlbum" else null
             if (key != lookedKey) {
                 lookedKey = key
+                if (artLooked) { artImage = null; artLooked = false }
                 if (key != null) {
                     artImage = null
                     scope.launch {
                         val b = CoverLookup.find(ctx, tArtist, tTitle, tAlbum)
-                        if (b != null && lookedKey == key) { artImage = Bitmap.createScaledBitmap(b, ART_PX, ART_PX, true).asImageBitmap(); publish() }
+                        if (b != null && lookedKey == key) { artImage = square(b); artLooked = true; publish() }
                     }
                 }
             }
@@ -294,7 +309,7 @@ class MediaRepo(private val ctx: Context) {
     }
 
     private companion object {
-        const val ART_PX = 256
+        const val ART_PX = 512
         const val MAX_QUEUE = 200
         const val AUTOPLAY = "autoplay"
         const val AUTOPLAY_DELAY_MS = 2_500L

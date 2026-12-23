@@ -1,5 +1,6 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.runtime.produceState
 import android.content.Intent
 import android.view.KeyEvent as AKey
 import android.net.Uri
@@ -71,7 +72,7 @@ internal fun PhoneScreen(vm: LauncherHub, accent: Color) {
     var tab by remember { mutableStateOf(PhoneTab.KEYPAD) }
     var number by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    val bt = remember(tab) { PhoneData.hfpConnected() }
+    val bt by produceState(PhoneData.hfpConnected()) { while (true) { delay(3_000); value = PhoneData.hfpConnected() } }
     var contacts by remember { mutableStateOf<List<Contact>>(emptyList()) }
     var recents by remember { mutableStateOf<List<CallEntry>>(emptyList()) }
     val ok = remember(vm.phoneTick) { PhoneData.granted(ctx) }
@@ -252,7 +253,7 @@ private fun Keypad(number: String, accent: Color, onChange: (String) -> Unit, on
             Box(Modifier.weight(1f), Alignment.Center) {
                 Txt(number.ifEmpty { str(R.string.phone_number) }, if (number.length > 14) 30 else 40, if (number.isEmpty()) TextLo else TextHi, bold = number.isNotEmpty(), align = TextAlign.Center)
             }
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).clickable(enabled = number.isNotEmpty()) { onChange(number.dropLast(1)) }, Alignment.Center) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).androidxCombined({ onChange(number.dropLast(1)) }, { onChange("") }), Alignment.Center) {
                 if (number.isNotEmpty()) Glyph(G.BACKSPACE, TextHi, 34.dp)
             }
         }
@@ -261,7 +262,7 @@ private fun Keypad(number: String, accent: Color, onChange: (String) -> Unit, on
                 keys.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(8.dp)) {
                         row.forEach { (k, sub) ->
-                            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(Surface2).clickable { onChange(number + k) }, Arrangement.Center, Alignment.CenterHorizontally) {
+                            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(Surface2).androidxCombined({ onChange(number + k) }, { onChange(number + if (k == "0") "+" else k) }), Arrangement.Center, Alignment.CenterHorizontally) {
                                 Txt(k, 28, TextHi, bold = true)
                                 if (sub.isNotEmpty()) Txt(sub, 11, TextLo)
                             }

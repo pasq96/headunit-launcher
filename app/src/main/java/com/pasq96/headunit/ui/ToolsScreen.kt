@@ -145,7 +145,7 @@ internal fun ToolsScreen(vm: LauncherHub, accent: Color) {
 
 @Composable
 private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(Rad.m)).background(Surface2).padding(Sp.l)) { content() }
+    Column(modifier.fillMaxWidth().card().padding(Sp.l)) { content() }
 
 /** Title + big value + optional fill bar + sparkline. */
 @Composable
@@ -163,7 +163,7 @@ private fun Metric(
 
 @Composable
 private fun Bar(frac: Float, accent: Color, modifier: Modifier = Modifier, h: Dp = BarH) =
-    Box(modifier.fillMaxWidth().height(h).clip(CircleShape).background(Surface)) {
+    Box(modifier.fillMaxWidth().height(h).clip(CircleShape).background(Surface2)) {
         Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).fillMaxHeight().background(accent))
     }
 

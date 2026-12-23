@@ -85,7 +85,7 @@ internal fun ClockScreen(vm: LauncherHub, accent: Color) {
                     Txt(full, (h.value * 0.22f).toInt(), TextHi)
                 }
             }
-            MonthCalendar(loc, accent, Modifier.weight(1f).fillMaxHeight().padding(top = Sp.touch))
+            MonthCalendar(loc, full, accent, Modifier.weight(1f).fillMaxHeight().padding(top = Sp.touch))
         }
         Box(Modifier.align(Alignment.TopEnd).padding(top = Sp.m, end = Sp.xl)) { GlyphButton(G.CLOSE, TextHi, close) }
     }
@@ -138,10 +138,10 @@ private fun Half(d: String, top: Boolean, w: Dp, h: Dp, mod: Modifier = Modifier
 // ---- month grid, first weekday follows the locale ----
 
 @Composable
-private fun MonthCalendar(loc: Locale, accent: Color, modifier: Modifier) {
+private fun MonthCalendar(loc: Locale, date: String, accent: Color, modifier: Modifier) {
     var off by remember { mutableIntStateOf(0) }
-    val today = remember { Calendar.getInstance() }
-    val cal = remember(off, loc) { Calendar.getInstance(loc).apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, off) } }
+    val today = remember(date) { Calendar.getInstance() }
+    val cal = remember(off, loc, date) { Calendar.getInstance(loc).apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, off) } }
     val first = cal.firstDayOfWeek
     val lead = (cal.get(Calendar.DAY_OF_WEEK) - first + 7) % 7
     val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -151,7 +151,7 @@ private fun MonthCalendar(loc: Locale, accent: Color, modifier: Modifier) {
         List(7) { i -> f.format(Calendar.getInstance(loc).apply { set(Calendar.DAY_OF_WEEK, (first - 1 + i) % 7 + 1) }.time).uppercase() }
     }
     val isNow = off == 0
-    Column(modifier.clip(RoundedCornerShape(Rad.m)).background(Surface2).padding(Sp.l)) {
+    Column(modifier.card().padding(Sp.l)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.xs), Alignment.CenterVertically) {
             Txt(title, T.title, modifier = Modifier.weight(1f))
             if (!isNow) Chip(str(R.string.clock_today), false, accent) { off = 0 }

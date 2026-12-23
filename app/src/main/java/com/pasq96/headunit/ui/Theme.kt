@@ -1,5 +1,18 @@
 package com.pasq96.headunit.ui
 
+import android.os.SystemClock
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.res.Configuration
 import androidx.annotation.StringRes
@@ -22,10 +35,10 @@ import com.pasq96.headunit.data.ThemeMode
 import java.util.Locale
 
 @Immutable
-class Palette(val bg: Color, val surface: Color, val surface2: Color, val hi: Color, val lo: Color)
+class Palette(val bg: Color, val surface: Color, val surface2: Color, val hi: Color, val lo: Color, val outline: Color)
 
-val DarkPalette = Palette(Color(0xFF0B0F14), Color(0xFF151B23), Color(0xFF212A36), Color(0xFFEAF0F6), Color(0xFFA9B5C3))
-val LightPalette = Palette(Color(0xFFF2F5F9), Color(0xFFFFFFFF), Color(0xFFE1E7EE), Color(0xFF10151B), Color(0xFF4A5560))
+val DarkPalette = Palette(Color(0xFF080B10), Color(0xFF131922), Color(0xFF1F2835), Color(0xFFF1F5F9), Color(0xFFA9B5C3), Color(0x17FFFFFF))
+val LightPalette = Palette(Color(0xFFEEF2F7), Color(0xFFFFFFFF), Color(0xFFE1E7EE), Color(0xFF10151B), Color(0xFF4A5560), Color(0x1A0B1a2a))
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 private val LocalL10n = staticCompositionLocalOf<Context> { error("HeadUnitTheme missing") }
@@ -35,6 +48,17 @@ val Surface: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.
 val Surface2: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.surface2
 val TextHi: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.hi
 val TextLo: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.lo
+/** Hairline that separates cards from the background. */
+val Outline: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.outline
+
+/** The chosen accent as drawn: on the light theme bright colours are darkened so accent text stays readable on white. */
+@Composable
+@ReadOnlyComposable
+fun accentColor(argb: Int): Color {
+    var c = Color(argb)
+    if (LocalPalette.current === LightPalette) while (c.luminance() > 0.15f) c = lerp(c, Color.Black, 0.08f)
+    return c
+}
 
 val OnAccent = Color(0xFF0B0F14)
 
@@ -94,7 +118,40 @@ fun HeadUnitTheme(hub: LauncherHub, content: @Composable () -> Unit) {
     val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.AUTO -> lit ?: true }
     val base = LocalContext.current
     val l10n = remember(base, lang) { localized(base, lang) }
-    CompositionLocalProvider(LocalPalette provides (if (dark) DarkPalette else LightPalette), LocalL10n provides l10n) { content() }
+    val palette = if (dark) DarkPalette else LightPalette
+    val press = remember(palette) { PressIndication(palette.hi) }
+    CompositionLocalProvider(LocalPalette provides palette, LocalL10n provides l10n, LocalIndication provides press) { content() }
+}
+
+private const val MIN_VEIL_MS = 110L
+
+/** Press feedback of every plain `clickable`: a light veil over the pressed shape, visible at arm's length. */
+private class PressIndication(private val tint: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, tint)
+    override fun equals(other: Any?) = other is PressIndication && other.tint == tint
+    override fun hashCode() = tint.hashCode()
+}
+
+private class PressNode(private val source: InteractionSource, private val tint: Color) : Modifier.Node(), DrawModifierNode {
+    private var down = 0
+    override fun onAttach() {
+        down = 0
+        coroutineScope.launch {
+            var pressedAt = 0L
+            source.interactions.collect {
+                when (it) {
+                    is PressInteraction.Press -> { down++; pressedAt = SystemClock.uptimeMillis(); invalidateDraw() }
+                    // in scrolling containers a quick tap reports press and release together: keep the veil up long enough to be seen
+                    is PressInteraction.Release -> launch { delay(MIN_VEIL_MS - (SystemClock.uptimeMillis() - pressedAt)); down--; invalidateDraw() }
+                    is PressInteraction.Cancel -> { down--; invalidateDraw() }
+                }
+            }
+        }
+    }
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (down > 0) drawRect(tint.copy(alpha = 0.12f))
+    }
 }
 
 private fun localized(base: Context, lang: Lang): Context {

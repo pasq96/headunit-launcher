@@ -1,5 +1,8 @@
 package com.pasq96.headunit.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,31 +85,55 @@ internal fun fmtFreq(khz: Int, unit: Boolean): String {
 @Composable
 fun RadioPanel(vm: LauncherHub, accent: Color, modifier: Modifier) {
     val r by vm.radio.state.collectAsStateWithLifecycle()
+    val p by vm.prefs.collectAsStateWithLifecycle()
     val am = r.band.am
+    val live = r.live && !r.muted
+    // the radio's own memory when it reports one, otherwise the launcher's list: show the page holding the tuned station
+    val saved = r.stockPresets.take(p.presetCount).ifEmpty { p.presets.take(p.presetCount).filter { it > 0 } }
 
-    // Tile = glance view: frequency, station name and prev/next. Everything else lives in the full radio section (tap).
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Surface).padding(12.dp), Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.fillMaxWidth().weight(1f).clickable { vm.radioScreen = true }, Arrangement.Center, Alignment.CenterHorizontally) {
-            Txt(if (am) "AM" else "FM", 15, TextLo, bold = true, align = TextAlign.Center)
-            Txt(fmtFreq(r.freqKhz, unit = true), 52, bold = true, align = TextAlign.Center)
+    // Tile = glance view: frequency, station name, a row of memories and the transport. The rest is in the full section (tap).
+    BoxWithConstraints(modifier) {
+    val fit = ((maxWidth - Sp.m * 2 + Sp.s) / (QuickW + Sp.s)).toInt().coerceIn(2, QUICK_PRESETS)
+    val freqSize = if (maxWidth < NarrowTile) 36 else 52
+    val page = saved.chunked(fit).let { pages -> pages.firstOrNull { r.freqKhz in it } ?: pages.firstOrNull().orEmpty() }
+    Column(
+        Modifier.fillMaxSize().card().drawBehind { drawRect(Brush.verticalGradient(listOf(accent.copy(alpha = if (live) 0.24f else 0.08f), Color.Transparent), endY = size.height * 0.7f)) }.padding(Sp.m),
+        Arrangement.spacedBy(Sp.s),
+    ) {
+        Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(Rad.s)).clickable { vm.radioScreen = true }, Arrangement.Center, Alignment.CenterHorizontally) {
+            Txt(if (am) "AM" else "FM", T.section, TextLo, align = TextAlign.Center)
+            Txt(fmtFreq(r.freqKhz, unit = true), freqSize, bold = true, align = TextAlign.Center)
             Txt(r.ps ?: "", 26, accent, bold = true, align = TextAlign.Center)
             // Radio text scrolls only when wider than the panel.
             // a new text restarts the scroll; it stops after a few passes instead of animating for as long as the launcher is visible
             key(r.rt) {
                 BasicText(
-                    r.rt ?: "", Modifier.fillMaxWidth().padding(top = 4.dp).basicMarquee(iterations = MARQUEE_PASSES),
+                    r.rt ?: "", Modifier.fillMaxWidth().padding(top = Sp.xs).basicMarquee(iterations = MARQUEE_PASSES),
                     TextStyle(color = TextLo, fontSize = 17.sp, textAlign = TextAlign.Center), softWrap = false, maxLines = 1,
                 )
             }
-            if (!r.connected) Txt(str(R.string.radio_no_data), 12, Warn, align = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+            if (!r.connected) Txt(str(R.string.radio_no_data), T.caption, Warn, align = TextAlign.Center, maxLines = 2, modifier = Modifier.padding(top = Sp.s))
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-            RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekDown() }) { Glyph(G.SEEK_DOWN, TextHi, 40.dp) }
-            RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekUp() }) { Glyph(G.SEEK_UP, TextHi, 40.dp) }
+        if (page.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.s)) {
+            page.forEach { f ->
+                val on = f == r.freqKhz
+                Box(Modifier.weight(1f).height(Sp.touch).card(Rad.s, if (on) accent else Surface2).clickable { vm.radio.setFrequency(f) }, Alignment.Center) {
+                    Txt(fmtFreq(f, unit = false), T.bodyStrong, if (on) onAccent(accent) else TextHi)
+                }
+            }
         }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sp.s)) {
+            RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekDown() }) { Glyph(G.SEEK_DOWN, TextHi, Ico.l) }
+            RadioBtn(Modifier.weight(1f), true, accent, { vm.radio.toggleMute() }) { Glyph(if (r.muted) G.PLAY else G.STOP, onAccent(accent), Ico.l) }
+            RadioBtn(Modifier.weight(1f), false, accent, { vm.radio.seekUp() }) { Glyph(G.SEEK_UP, TextHi, Ico.l) }
+        }
+    }
     }
 }
 
+private const val QUICK_PRESETS = 4
+private val QuickW = 60.dp            // narrowest memory button that still shows "107.90"
+private val NarrowTile = 310.dp
 private const val MARQUEE_PASSES = 3
 
 private enum class RadioOverlay { NONE, KEYPAD, PTY }
@@ -383,7 +410,7 @@ private fun PositionBar(freqKhz: Int, band: Band, accent: Color) {
 
 @Composable
 private fun RadioBtn(modifier: Modifier, primary: Boolean, accent: Color, onClick: () -> Unit, content: @Composable () -> Unit) =
-    Box(modifier.height(72.dp).clip(RoundedCornerShape(16.dp)).background(if (primary) accent else Surface2).clickable(onClick = onClick), Alignment.Center) { content() }
+    Box(modifier.height(72.dp).card(Rad.m, if (primary) accent else Surface2).clickable(onClick = onClick), Alignment.Center) { content() }
 
 /**
  * Scrollable tuning ruler: drag left to go up in frequency, right to go down. The ruler follows the finger; the new

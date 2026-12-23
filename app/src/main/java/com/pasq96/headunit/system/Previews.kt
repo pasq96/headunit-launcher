@@ -12,15 +12,20 @@ object Previews {
 
     /** Closes the kept adb session (screen off, low memory); the next capture reopens it. */
     @Synchronized
-    fun release() { session?.let { runCatching { it.close() } }; session = null }
+    fun release() { session?.let { runCatching { it.close() } }; session = null; retryAt = 0L }
 
     /** Halved on decode to keep the bitmap small. */
     @Synchronized
     fun capture(ctx: Context): Bitmap? {
         if (SystemClock.elapsedRealtime() < retryAt) return null   // adb unreachable: do not hammer the port scan every tick
         // one adb session is kept between shots (a fresh RSA handshake per shot is costly on this CPU); reopened once if it went stale
+        var refused = false
         repeat(2) {
-            val s = session ?: runCatching { InternalAdb.open(ctx) }.getOrNull()?.also { session = it } ?: run { retryAt = SystemClock.elapsedRealtime() + RETRY_MS; return null }
+            val s = session ?: runCatching { InternalAdb.open(ctx) }
+                .onFailure { refused = (it as? InternalAdb.AdbException)?.fail == InternalAdb.Fail.AUTH }
+                .getOrNull()?.also { session = it }
+                // a refused or unanswered prompt is not asked again until the screen has been off
+                ?: run { retryAt = if (refused) Long.MAX_VALUE else SystemClock.elapsedRealtime() + RETRY_MS; return null }
             val png = runCatching { s.exec("screencap -p") }.getOrNull()
             if (png != null && png.isNotEmpty()) return BitmapFactory.decodeByteArray(png, 0, png.size, BitmapFactory.Options().apply { inSampleSize = 2 })
             runCatching { s.close() }; session = null

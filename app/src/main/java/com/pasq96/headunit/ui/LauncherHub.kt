@@ -1,5 +1,7 @@
 package com.pasq96.headunit.ui
 
+import com.pasq96.headunit.audio.AudioLevel
+import com.pasq96.headunit.system.PermissionGranter
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -115,6 +117,9 @@ class LauncherHub(private val app: Application) {
     var drawer by mutableStateOf(false)
     var radioScreen by mutableStateOf(false)         // full radio section opened from the radio tile
     var settings by mutableStateOf(false)
+    var settingsPage by mutableIntStateOf(0)           // category last opened in the settings
+    var granting by mutableStateOf(false); private set
+    var grantReport by mutableStateOf<PermissionGranter.Report?>(null); private set
     var menuApp by mutableStateOf<AppInfo?>(null)
     var screen by mutableStateOf<NativeApp?>(null)
     var clockScreen by mutableStateOf(false)         // flip clock + calendar, opened from the dock clock
@@ -141,6 +146,7 @@ class LauncherHub(private val app: Application) {
             override fun onReceive(c: Context, i: Intent) {
                 screenOn = i.action == Intent.ACTION_SCREEN_ON
                 if (!screenOn) releaseSessions()
+                AudioLevel.screen(app, screenOn)
             }
         }, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { snapshotFlow { homeVisible to screenOn }.collect { kick.trySend(Unit) } }
@@ -177,7 +183,6 @@ class LauncherHub(private val app: Application) {
         }
         // the audio source that played last is what a cold start / ACC-on resumes
         scope.launch { music.state.map { it.playing }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_MUSIC) } }
-        scope.launch { radio.state.map { it.live }.distinctUntilChanged().filter { it }.collect { markSource(SOURCE_RADIO) } }
         // media and radio tracking follow the screen, not the activity: native screens live in overlay windows above other apps
         scope.launch {
             snapshotFlow { screenOn }.distinctUntilChanged().collect { on ->
@@ -185,7 +190,10 @@ class LauncherHub(private val app: Application) {
             }
         }
         // one source at a time, the last one started wins: the radio pauses the phone and the player, and steps aside when the phone starts
-        radio.onAudible = { media.btPause(); if (music.state.value.playing) music.toggle() }
+        // called from the radio's background thread: the player is main-thread only
+        radio.onAudible = { scope.launch { markSource(SOURCE_RADIO); media.btPause(); if (music.state.value.playing) music.toggle() } }
+        // phone autoplay must not take over from the radio at every wake
+        media.mayAutoplay = { prefs.value.lastSource != SOURCE_RADIO }
         scope.launch {
             media.btState.map { it.playing }.distinctUntilChanged().filter { it }.collect {
                 val r = radio.state.value
@@ -229,6 +237,7 @@ class LauncherHub(private val app: Application) {
     suspend fun loadedPrefs(): Prefs = store.prefs.first()
 
     private var reloadJob: Job? = null
+    private var capture: Job? = null
 
     /** Closes the kept adb sessions (display off, low memory); they reopen on demand. Never on the main thread: they are lock-guarded. */
     fun releaseSessions() { scope.launch(Dispatchers.IO) { Previews.release(); SysTop.release() } }
@@ -245,10 +254,14 @@ class LauncherHub(private val app: Application) {
         val fg = tracker.top?.takeIf { it in pkgs } ?: return
         val now = SystemClock.elapsedRealtime()
         if (now - (lastCap[fg] ?: -CAPTURE_MS) < CAPTURE_MS) return   // PNG-encoding a full screen is costly: keep it rare
+        if (capture?.isActive == true) return
         lastCap[fg] = now
-        val b = Previews.capture(app) ?: return
-        previews.update { it + (fg to b.asImageBitmap()) }
-        Previews.save(app, fg, b)
+        // on its own: an unanswered adb prompt blocks for a long time
+        capture = scope.launch(Dispatchers.IO) {
+            val b = runCatching { Previews.capture(app) }.getOrNull() ?: return@launch
+            previews.update { it + (fg to b.asImageBitmap()) }
+            Previews.save(app, fg, b)
+        }
     }
     fun trimMemory() = releaseSessions()
 
@@ -256,6 +269,14 @@ class LauncherHub(private val app: Application) {
 
     fun <V> set(key: Preferences.Key<V>, value: V) { scope.launch { store.set(key, value) } }
     fun setEnum(key: Preferences.Key<String>, value: Enum<*>) { scope.launch { store.setEnum(key, value) } }
+
+    fun autogrant() {
+        if (granting) return
+        granting = true
+        scope.launch {
+            try { grantReport = withContext(Dispatchers.IO) { PermissionGranter.run(app) } } finally { granting = false }
+        }
+    }
 
     fun togglePin(pkg: String) { scope.launch { store.toggleIn(K.pinned, pkg) } }
 

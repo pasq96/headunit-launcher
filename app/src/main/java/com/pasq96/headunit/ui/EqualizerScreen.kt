@@ -257,6 +257,7 @@ private fun curve(out: Path, v: List<Int>, bands: Int, min: Int, max: Int, w: Fl
 private fun Band(label: String, v: Int, min: Int, max: Int, accent: Color, modifier: Modifier, onSet: (Int) -> Unit) {
     Column(modifier.fillMaxHeight(), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
         Txt(if (v > 0) "+$v" else "$v", 15, if (v == 0) TextLo else TextHi, bold = true, modifier = Modifier.height(26.dp))
+        val rail = TextLo.copy(alpha = 0.22f)
         Canvas(
             Modifier.weight(1f).width(bandWidthTouch)
                 .pointerInput(min, max) {
@@ -272,7 +273,7 @@ private fun Band(label: String, v: Int, min: Int, max: Int, accent: Color, modif
                 },
         ) {
             val cx = size.width / 2; val ky = (max - v).toFloat() / (max - min).coerceAtLeast(1) * size.height
-            drawLine(Color.White.copy(alpha = 0.12f), Offset(cx, 0f), Offset(cx, size.height), 8f, StrokeCap.Round)
+            drawLine(rail, Offset(cx, 0f), Offset(cx, size.height), 8f, StrokeCap.Round)
             drawLine(accent, Offset(cx, size.height / 2), Offset(cx, ky), 8f, StrokeCap.Round)
             drawCircle(Color.Black.copy(alpha = 0.35f), 19f, Offset(cx, ky + 2f))
             drawCircle(accent, 17f, Offset(cx, ky))
@@ -316,8 +317,8 @@ private fun BalanceField(fx: AudioFx, accent: Color, rw: Int, rh: Int, start: Pa
                     }
                 },
         ) {
+            val g = TextLo.copy(alpha = 0.22f)
             Canvas(Modifier.fillMaxSize()) {
-                val g = Color.White.copy(alpha = 0.12f)
                 for (i in 1..3) {
                     drawLine(g, Offset(size.width * i / 4, 0f), Offset(size.width * i / 4, size.height), 2f)
                     drawLine(g, Offset(0f, size.height * i / 4), Offset(size.width, size.height * i / 4), 2f)

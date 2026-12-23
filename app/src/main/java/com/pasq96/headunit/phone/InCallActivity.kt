@@ -1,11 +1,11 @@
 package com.pasq96.headunit.phone
 
+import com.pasq96.headunit.ui.accentColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pasq96.headunit.HeadUnitApp
 import com.pasq96.headunit.data.accentArgb
@@ -25,7 +25,7 @@ class InCallActivity : ComponentActivity() {
             val ui by CallHub.ui.collectAsStateWithLifecycle()
             // no call (anymore): nothing to show, also when the activity is opened by hand
             LaunchedEffect(ui.calls.isEmpty()) { if (ui.calls.isEmpty()) finish() }
-            HeadUnitTheme(hub) { InCallContent(Color(p.accentArgb)) }
+            HeadUnitTheme(hub) { InCallContent(accentColor(p.accentArgb)) }
         }
     }
 }
